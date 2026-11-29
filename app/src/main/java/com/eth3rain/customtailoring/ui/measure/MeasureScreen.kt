@@ -48,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,6 +83,7 @@ import com.eth3rain.customtailoring.ui.components.BusyStep
 import com.eth3rain.customtailoring.ui.components.EngineBadge
 import com.eth3rain.customtailoring.ui.components.ErrorNotice
 import com.eth3rain.customtailoring.ui.components.ExpectationCard
+import com.eth3rain.customtailoring.ui.components.LocalSnackbarHostState
 import com.eth3rain.customtailoring.ui.components.PhotoGrid
 import com.eth3rain.customtailoring.ui.components.SectionHeader
 import com.eth3rain.customtailoring.ui.components.actionLabel
@@ -128,6 +130,12 @@ fun MeasureScreen(
     }
 
     fun fix(action: EngineAction?) = fixAction(action, onOpenModels, onOpenSettings)
+
+    // 「这张照片已经添加过了」这类只提示一次的消息走全局提示条
+    val snackbar = LocalSnackbarHostState.current
+    LaunchedEffect(vm) {
+        vm.notices.collect { snackbar.showSnackbar(it) }
+    }
 
     // 第一页不拦截返回，交给外层导航做整页滑动；后面的步骤在这里回退一步。
     // 用 PredictiveBackHandler 而不是 BackHandler：手势进行中系统不会播放默认的窗口缩放动画。
