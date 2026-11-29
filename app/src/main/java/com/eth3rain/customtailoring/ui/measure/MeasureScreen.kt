@@ -1,6 +1,6 @@
 package com.eth3rain.customtailoring.ui.measure
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -86,6 +86,7 @@ import com.eth3rain.customtailoring.ui.components.PhotoGrid
 import com.eth3rain.customtailoring.ui.components.SectionHeader
 import com.eth3rain.customtailoring.ui.components.actionLabel
 import com.eth3rain.customtailoring.ui.components.fixAction
+import com.eth3rain.customtailoring.ui.components.StepContainer
 import com.eth3rain.customtailoring.util.Formats
 
 private const val MAX_PHOTOS = 6
@@ -128,7 +129,12 @@ fun MeasureScreen(
 
     fun fix(action: EngineAction?) = fixAction(action, onOpenModels, onOpenSettings)
 
-    BackHandler(enabled = state.step != MeasureStep.GUIDE) { vm.back() }
+    // 第一页不拦截返回，交给外层导航做整页滑动；后面的步骤在这里回退一步。
+    // 用 PredictiveBackHandler 而不是 BackHandler：手势进行中系统不会播放默认的窗口缩放动画。
+    PredictiveBackHandler(enabled = state.step != MeasureStep.GUIDE) { progress ->
+        progress.collect { }
+        vm.back()
+    }
 
     Column(Modifier.fillMaxSize()) {
         BackTopBar(
@@ -137,39 +143,47 @@ fun MeasureScreen(
         )
         StepIndicator(state.step)
 
-        when (state.step) {
-            MeasureStep.GUIDE -> GuideStep(
-                importing = state.importing,
-                error = state.error,
-                onTakePhoto = ::takePhoto,
-                onPickPhotos = ::pickPhotos,
-            )
-            MeasureStep.PHOTOS -> PhotosStep(
-                state = state,
-                onTakePhoto = ::takePhoto,
-                onPickPhotos = ::pickPhotos,
-                onRemove = vm::removePhoto,
-                onNext = vm::prepareHintsStep,
-            )
-            MeasureStep.HINTS -> HintsStep(
-                state = state,
-                inferenceMode = inferenceMode,
-                onHints = vm::setHints,
-                onChangePhotos = { vm.goTo(MeasureStep.PHOTOS) },
-                onStart = vm::analyze,
-                onFixAction = ::fix,
-            )
-            MeasureStep.ANALYZING -> BusyStep(
-                title = "正在分析照片",
-                progress = state.progress,
-                onCancel = vm::cancelAnalysis,
-            )
-            MeasureStep.RESULT -> ResultStep(
-                state = state,
-                onAdjust = vm::adjust,
-                onRetry = vm::analyze,
-                onSave = { vm.saveAndContinue(onDone) },
-            )
+        StepContainer(
+            step = state.step,
+            ordinal = MeasureStep::ordinal,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        ) { step ->
+            when (step) {
+                MeasureStep.GUIDE -> GuideStep(
+                    importing = state.importing,
+                    error = state.error,
+                    onTakePhoto = ::takePhoto,
+                    onPickPhotos = ::pickPhotos,
+                )
+                MeasureStep.PHOTOS -> PhotosStep(
+                    state = state,
+                    onTakePhoto = ::takePhoto,
+                    onPickPhotos = ::pickPhotos,
+                    onRemove = vm::removePhoto,
+                    onNext = vm::prepareHintsStep,
+                )
+                MeasureStep.HINTS -> HintsStep(
+                    state = state,
+                    inferenceMode = inferenceMode,
+                    onHints = vm::setHints,
+                    onChangePhotos = { vm.goTo(MeasureStep.PHOTOS) },
+                    onStart = vm::analyze,
+                    onFixAction = ::fix,
+                )
+                MeasureStep.ANALYZING -> BusyStep(
+                    title = "正在分析照片",
+                    progress = state.progress,
+                    onCancel = vm::cancelAnalysis,
+                )
+                MeasureStep.RESULT -> ResultStep(
+                    state = state,
+                    onAdjust = vm::adjust,
+                    onRetry = vm::analyze,
+                    onSave = { vm.saveAndContinue(onDone) },
+                )
+            }
         }
     }
 }

@@ -1,6 +1,6 @@
 package com.eth3rain.customtailoring.ui.pattern
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -80,6 +80,7 @@ import com.eth3rain.customtailoring.ui.components.ExpectationCard
 import com.eth3rain.customtailoring.ui.components.GarmentColorRow
 import com.eth3rain.customtailoring.ui.components.InfoChip
 import com.eth3rain.customtailoring.ui.components.PatternOverviewCard
+import com.eth3rain.customtailoring.ui.components.StepContainer
 import com.eth3rain.customtailoring.ui.components.PhotoGrid
 import com.eth3rain.customtailoring.ui.components.actionLabel
 import com.eth3rain.customtailoring.ui.components.fixAction
@@ -122,7 +123,10 @@ fun PatternScreen(
 
     fun fix(action: EngineAction?) = fixAction(action, onOpenModels, onOpenSettings)
 
-    BackHandler(enabled = state.step != PatternStep.DESIGN) {
+    // 设计页不拦截返回，交给外层导航做整页滑动。用 PredictiveBackHandler 而不是 BackHandler，
+    // 手势进行中系统才不会播放默认的窗口缩放动画。
+    PredictiveBackHandler(enabled = state.step != PatternStep.DESIGN) { progress ->
+        progress.collect { }
         if (state.step == PatternStep.GENERATING) vm.cancel() else vm.backToDesign()
     }
 
@@ -154,31 +158,41 @@ fun PatternScreen(
                 )
             }
 
-            state.step == PatternStep.GENERATING -> BusyStep(
-                title = "正在制版",
-                progress = state.progress,
-                onCancel = vm::cancel,
-            )
+            else -> StepContainer(
+                step = state.step,
+                ordinal = PatternStep::ordinal,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) { step ->
+                when (step) {
+                    PatternStep.GENERATING -> BusyStep(
+                        title = "正在制版",
+                        progress = state.progress,
+                        onCancel = vm::cancel,
+                    )
 
-            state.step == PatternStep.RESULT -> ResultStep(
-                state = state,
-                onAdjust = vm::backToDesign,
-                onRegenerate = vm::generate,
-                onTryOn = { onTryOn(recordId) },
-            )
+                    PatternStep.RESULT -> ResultStep(
+                        state = state,
+                        onAdjust = vm::backToDesign,
+                        onRegenerate = vm::generate,
+                        onTryOn = { onTryOn(recordId) },
+                    )
 
-            else -> DesignStep(
-                state = state,
-                inferenceMode = inferenceMode,
-                onSpec = vm::updateSpec,
-                onTakePhoto = ::takePhoto,
-                onPickPhotos = {
-                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                },
-                onRemoveReference = vm::removeReference,
-                onGenerate = vm::generate,
-                onFixAction = ::fix,
-            )
+                    PatternStep.DESIGN -> DesignStep(
+                        state = state,
+                        inferenceMode = inferenceMode,
+                        onSpec = vm::updateSpec,
+                        onTakePhoto = ::takePhoto,
+                        onPickPhotos = {
+                            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        onRemoveReference = vm::removeReference,
+                        onGenerate = vm::generate,
+                        onFixAction = ::fix,
+                    )
+                }
+            }
         }
     }
 }
