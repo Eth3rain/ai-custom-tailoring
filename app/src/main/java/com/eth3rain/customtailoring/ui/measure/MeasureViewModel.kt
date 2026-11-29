@@ -14,19 +14,27 @@ import com.eth3rain.customtailoring.domain.InferenceMode
 import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.domain.MeasurementEngine
 import com.eth3rain.customtailoring.domain.MeasurementHints
+import com.eth3rain.customtailoring.domain.PhotoDeduper
 import com.eth3rain.customtailoring.domain.StageProgress
 import com.eth3rain.customtailoring.engine.EngineRouter
 import com.eth3rain.customtailoring.ui.components.EngineExpectation
+import com.eth3rain.customtailoring.util.FileHashes
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.IOException
 
 /** 量体流程的五个步骤。 */
@@ -73,6 +81,11 @@ class MeasureViewModel(
     private val _state = MutableStateFlow(MeasureUiState(recordId = initialRecordId))
     val state: StateFlow<MeasureUiState> = _state.asStateFlow()
 
+    private val _notices = Channel<String>(Channel.BUFFERED)
+
+    /** 只显示一次的提示，例如「这张照片已经添加过了」。 */
+    val notices: Flow<String> = _notices.receiveAsFlow()
+
     val inferenceMode: StateFlow<InferenceMode> = container.settings.settings
         .map { it.inferenceMode }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InferenceMode.LOCAL)
@@ -82,11 +95,12 @@ class MeasureViewModel(
     init {
         viewModelScope.launch {
             val record = initialRecordId?.let { container.records.get(it) }
+            val photos = record?.photoPaths.orEmpty()
             _state.update {
                 it.copy(
-                    photoPaths = record?.photoPaths.orEmpty(),
+                    photoPaths = photos,
                     hints = record?.hints ?: MeasurementHints(),
-                    step = if (record?.photoPaths.isNullOrEmpty()) MeasureStep.GUIDE else MeasureStep.PHOTOS,
+                    step = MeasureFlow.startStep(photos.size),
                 )
             }
         }
@@ -102,12 +116,7 @@ class MeasureViewModel(
         _state.update { it.copy(importing = true, error = null) }
         viewModelScope.launch {
             val imported = uris.mapNotNull { container.photos.import(it) }
-            _state.update { it.copy(photoPaths = (it.photoPaths + imported).distinct(), importing = false) }
-            if (imported.isEmpty()) {
-                _state.update { it.copy(error = "没能读取这些照片，请换一张试试") }
-            } else {
-                persistDraft()
-            }
+            acceptImported(imported, failureMessage = "没能读取这些照片，请换一张试试")
         }
     }
 
@@ -116,15 +125,52 @@ class MeasureViewModel(
         viewModelScope.launch {
             val imported = container.photos.importFile(target.file.path)
             container.photos.discardCapture(target)
-            _state.update {
-                it.copy(
-                    photoPaths = if (imported != null) it.photoPaths + imported else it.photoPaths,
-                    importing = false,
-                    error = if (imported != null) null else "没能读取刚拍的照片",
-                )
-            }
-            if (imported != null) persistDraft()
+            acceptImported(listOfNotNull(imported), failureMessage = "没能读取刚拍的照片")
         }
+    }
+
+    /**
+     * 把导入好的照片并入记录，并按流程规则推进步骤。
+     * 和已有照片重复的不要，并用提示条告诉用户；一张都没有加进去时给出提示。
+     */
+    private suspend fun acceptImported(imported: List<String>, failureMessage: String) {
+        if (imported.isEmpty()) {
+            _state.update { it.copy(importing = false, error = failureMessage) }
+            return
+        }
+        // 同一张照片每导入一次都会另存为新文件，路径不同，要按内容判断是否重复
+        val picked = withContext(Dispatchers.IO) {
+            val existing = _state.value.photoPaths.map { FileHashes.sha256(File(it)) ?: it }
+            val candidates = imported.mapNotNull { path ->
+                FileHashes.sha256(File(path))?.let { PhotoDeduper.Candidate(path = path, digest = it) }
+            }
+            PhotoDeduper.pickNew(existingDigests = existing, candidates = candidates)
+        }
+        // 重复的和读不出来的都不留在磁盘上
+        (imported - picked.added).forEach(container.photos::delete)
+        val skipped = picked.duplicates.size
+        if (skipped > 0) {
+            _notices.send(
+                when {
+                    picked.added.isEmpty() && skipped == 1 -> "这张照片已经添加过了"
+                    picked.added.isEmpty() -> "这几张照片都已经添加过了"
+                    else -> "已跳过 $skipped 张重复的照片"
+                },
+            )
+        }
+        if (picked.added.isEmpty()) {
+            _state.update { it.copy(importing = false, error = if (skipped > 0) null else failureMessage) }
+            return
+        }
+        _state.update {
+            val photos = (it.photoPaths + picked.added).distinct()
+            it.copy(
+                photoPaths = photos,
+                importing = false,
+                step = MeasureFlow.stepAfterPhotosAdded(it.step, photos.size),
+            )
+        }
+        persistDraft()
     }
 
     fun removePhoto(path: String) {

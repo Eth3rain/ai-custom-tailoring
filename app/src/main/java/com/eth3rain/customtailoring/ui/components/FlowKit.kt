@@ -1,5 +1,12 @@
 package com.eth3rain.customtailoring.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -205,5 +212,41 @@ fun BusyStep(
         Spacer(Modifier.weight(1f))
         OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("取消") }
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** 流程内步骤切换的滑动时长（毫秒）。 */
+const val STEP_SLIDE_MS = 280
+
+/** 步骤切换时新步骤从哪边进来：往后走从右侧（1），回退时从左侧（-1）。 */
+fun stepSlideSign(fromOrdinal: Int, toOrdinal: Int): Int = if (toOrdinal >= fromOrdinal) 1 else -1
+
+/**
+ * 流程里各步骤的容器，步骤变化时带滑动过渡：
+ * 往后走时新步骤从右侧滑入，回退时反向。[ordinal] 给出步骤的先后次序。
+ */
+@Composable
+fun <T> StepContainer(
+    step: T,
+    ordinal: (T) -> Int,
+    modifier: Modifier = Modifier,
+    content: @Composable (T) -> Unit,
+) {
+    AnimatedContent(
+        targetState = step,
+        modifier = modifier,
+        transitionSpec = {
+            val sign = stepSlideSign(ordinal(initialState), ordinal(targetState))
+            (
+                slideInHorizontally(tween(STEP_SLIDE_MS)) { sign * it / 4 } +
+                    fadeIn(tween(STEP_SLIDE_MS))
+                ) togetherWith (
+                slideOutHorizontally(tween(STEP_SLIDE_MS)) { -sign * it / 4 } +
+                    fadeOut(tween(STEP_SLIDE_MS))
+                )
+        },
+        label = "step",
+    ) { current ->
+        Box(Modifier.fillMaxSize()) { content(current) }
     }
 }

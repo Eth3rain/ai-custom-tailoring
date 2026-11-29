@@ -1,6 +1,6 @@
 package com.eth3rain.customtailoring.ui.measure
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,10 +83,12 @@ import com.eth3rain.customtailoring.ui.components.BusyStep
 import com.eth3rain.customtailoring.ui.components.EngineBadge
 import com.eth3rain.customtailoring.ui.components.ErrorNotice
 import com.eth3rain.customtailoring.ui.components.ExpectationCard
+import com.eth3rain.customtailoring.ui.components.LocalSnackbarHostState
 import com.eth3rain.customtailoring.ui.components.PhotoGrid
 import com.eth3rain.customtailoring.ui.components.SectionHeader
 import com.eth3rain.customtailoring.ui.components.actionLabel
 import com.eth3rain.customtailoring.ui.components.fixAction
+import com.eth3rain.customtailoring.ui.components.StepContainer
 import com.eth3rain.customtailoring.util.Formats
 
 private const val MAX_PHOTOS = 6
@@ -128,7 +131,18 @@ fun MeasureScreen(
 
     fun fix(action: EngineAction?) = fixAction(action, onOpenModels, onOpenSettings)
 
-    BackHandler(enabled = state.step != MeasureStep.GUIDE) { vm.back() }
+    // 「这张照片已经添加过了」这类只提示一次的消息走全局提示条
+    val snackbar = LocalSnackbarHostState.current
+    LaunchedEffect(vm) {
+        vm.notices.collect { snackbar.showSnackbar(it) }
+    }
+
+    // 第一页不拦截返回，交给外层导航做整页滑动；后面的步骤在这里回退一步。
+    // 用 PredictiveBackHandler 而不是 BackHandler：手势进行中系统不会播放默认的窗口缩放动画。
+    PredictiveBackHandler(enabled = state.step != MeasureStep.GUIDE) { progress ->
+        progress.collect { }
+        vm.back()
+    }
 
     Column(Modifier.fillMaxSize()) {
         BackTopBar(
@@ -137,34 +151,47 @@ fun MeasureScreen(
         )
         StepIndicator(state.step)
 
-        when (state.step) {
-            MeasureStep.GUIDE -> GuideStep(onTakePhoto = ::takePhoto, onPickPhotos = ::pickPhotos)
-            MeasureStep.PHOTOS -> PhotosStep(
-                state = state,
-                onTakePhoto = ::takePhoto,
-                onPickPhotos = ::pickPhotos,
-                onRemove = vm::removePhoto,
-                onNext = vm::prepareHintsStep,
-            )
-            MeasureStep.HINTS -> HintsStep(
-                state = state,
-                inferenceMode = inferenceMode,
-                onHints = vm::setHints,
-                onChangePhotos = { vm.goTo(MeasureStep.PHOTOS) },
-                onStart = vm::analyze,
-                onFixAction = ::fix,
-            )
-            MeasureStep.ANALYZING -> BusyStep(
-                title = "正在分析照片",
-                progress = state.progress,
-                onCancel = vm::cancelAnalysis,
-            )
-            MeasureStep.RESULT -> ResultStep(
-                state = state,
-                onAdjust = vm::adjust,
-                onRetry = vm::analyze,
-                onSave = { vm.saveAndContinue(onDone) },
-            )
+        StepContainer(
+            step = state.step,
+            ordinal = MeasureStep::ordinal,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        ) { step ->
+            when (step) {
+                MeasureStep.GUIDE -> GuideStep(
+                    importing = state.importing,
+                    error = state.error,
+                    onTakePhoto = ::takePhoto,
+                    onPickPhotos = ::pickPhotos,
+                )
+                MeasureStep.PHOTOS -> PhotosStep(
+                    state = state,
+                    onTakePhoto = ::takePhoto,
+                    onPickPhotos = ::pickPhotos,
+                    onRemove = vm::removePhoto,
+                    onNext = vm::prepareHintsStep,
+                )
+                MeasureStep.HINTS -> HintsStep(
+                    state = state,
+                    inferenceMode = inferenceMode,
+                    onHints = vm::setHints,
+                    onChangePhotos = { vm.goTo(MeasureStep.PHOTOS) },
+                    onStart = vm::analyze,
+                    onFixAction = ::fix,
+                )
+                MeasureStep.ANALYZING -> BusyStep(
+                    title = "正在分析照片",
+                    progress = state.progress,
+                    onCancel = vm::cancelAnalysis,
+                )
+                MeasureStep.RESULT -> ResultStep(
+                    state = state,
+                    onAdjust = vm::adjust,
+                    onRetry = vm::analyze,
+                    onSave = { vm.saveAndContinue(onDone) },
+                )
+            }
         }
     }
 }
@@ -196,7 +223,12 @@ private fun StepIndicator(step: MeasureStep) {
 // ─────────────────────────────── 第一步：拍摄指引 ───────────────────────────────
 
 @Composable
-private fun GuideStep(onTakePhoto: () -> Unit, onPickPhotos: () -> Unit) {
+private fun GuideStep(
+    importing: Boolean,
+    error: String?,
+    onTakePhoto: () -> Unit,
+    onPickPhotos: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -212,16 +244,39 @@ private fun GuideStep(onTakePhoto: () -> Unit, onPickPhotos: () -> Unit) {
         GuideItem(Icons.Outlined.AccessibilityNew, "全身入镜，自然站立", "手臂微微张开离开身体，离镜头 2 到 3 米")
         GuideItem(Icons.Outlined.PhotoLibrary, "正面加侧面更准确", "至少一张正面全身照，再加一张侧面照效果更好")
         Spacer(Modifier.height(24.dp))
-        Button(onClick = onTakePhoto, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+        Button(
+            onClick = onTakePhoto,
+            enabled = !importing,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) {
             Icon(Icons.Outlined.PhotoCamera, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text("拍照")
         }
         Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = onPickPhotos, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+        OutlinedButton(
+            onClick = onPickPhotos,
+            enabled = !importing,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) {
             Icon(Icons.Outlined.PhotoLibrary, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text("从相册选择")
+        }
+        // 导入照片需要一点时间，期间让用户知道正在处理，避免重复点击
+        if (importing) {
+            Spacer(Modifier.height(12.dp))
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "正在处理照片…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        error?.let {
+            Spacer(Modifier.height(12.dp))
+            ErrorNotice(it)
         }
         Spacer(Modifier.height(24.dp))
     }
