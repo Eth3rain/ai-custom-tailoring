@@ -1,9 +1,16 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+}
+
+// 签名信息放在根目录的 keystore.properties（已加入 .gitignore）。没有这个文件时 release 包不签名。
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.isFile) keystorePropertiesFile.inputStream().use { load(it) }
 }
 
 android {
@@ -23,17 +30,40 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        if (keystorePropertiesFile.isFile) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             // 调试包只装到 arm64 真机，排除其他架构的原生库以缩小体积
             ndk {
                 abiFilters += listOf("arm64-v8a")
             }
+            // 加 -PminifyDebug 让调试包也走 release 的混淆规则，用来在真机上验证混淆后是否正常
+            val minifyForCheck = providers.gradleProperty("minifyDebug").isPresent
+            isMinifyEnabled = minifyForCheck
+            isShrinkResources = minifyForCheck
+            if (minifyForCheck) {
+                proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            }
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release")
+            // 发行包只保留 arm64：全架构的包超过 Gitee 发行版单文件 100 MB 的上限
+            ndk {
+                abiFilters += listOf("arm64-v8a")
+            }
         }
     }
 

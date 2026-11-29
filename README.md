@@ -69,6 +69,20 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew.bat assembleDe
 
 `local.properties` 里的 SDK 路径由 Android Studio 生成，已在 `.gitignore` 中。
 
+### 签名与发布
+
+- **密钥库**：`keystore/tailoring-release.jks`，别名 `tailoring`；路径和密码写在根目录的 `keystore.properties`。
+  这两个文件都不进仓库，**务必另外备份**。密钥丢了就无法给已安装的旧版本推升级，成员只能卸载重装。
+- **打发行包**：`./gradlew.bat assembleRelease`，产物是 `app/build/outputs/apk/release/app-release.apk`
+  （已签名、仅 arm64-v8a，约 49 MB）。没有 `keystore.properties` 时打出来的是未签名包。
+- **发新版本的步骤**：
+  1. 在 `app/build.gradle.kts` 里把 `versionCode` 加一，按需更新 `versionName`；
+  2. 打包并装到真机上过一遍主要流程；
+  3. 提交代码，打标签（如 `v0.1.1`），推送到远程；
+  4. 在 Gitee 和 GitHub 仓库的「发行版」里选这个标签，填更新说明，上传 APK。
+- **验证混淆**：`./gradlew.bat assembleDebug -PminifyDebug` 会打出一个走 release 混淆规则的调试包，
+  可以像调试包一样用 `run-as` 注入测试数据，在真机上检查混淆后的行为。
+
 ## 接入真实后端
 
 ### 1. 云端接口
@@ -144,6 +158,7 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew.bat assembleDe
 - **尚未验证的部分**：拍照（系统相机）和相册多选依赖系统界面，本次走查用的是直接注入的照片；
   云端接口和真实的 Agent 服务没有可用的后端，只验证了请求格式和错误提示；
   后端返回的 GLB 服装模型的朝向和比例需要实际联调。
-- **正式包**：`assembleRelease` 生成的是未签名的包，签名配置需要自行添加。它包含全部四种 CPU 架构的原型库，
-  约 185 MB；对外发布时建议在 `release` 构建类型里加 `ndk.abiFilters` 或做 ABI 拆分。混淆规则已验证能通过 R8，但没有在真机上跑过正式包。
+- **正式包**：`assembleRelease` 生成的是已签名的包（需要本机有密钥库），只含 arm64-v8a，32 位手机装不了。
+  混淆规则已在真机上验证过：用 `-PminifyDebug` 的混淆版调试包跑完了量体、制版、三维试穿和 AI 助手，
+  签名后的正式包也装机检查过首页、拍摄指引、模型、设置和 AI 助手，但没有在正式包上走需要相册的完整流程。
 - 界面文案为简体中文硬编码，没有做多语言资源。

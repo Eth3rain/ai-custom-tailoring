@@ -6,6 +6,12 @@
 /.tmp/
 /local.properties
 
+# 签名密钥和密码，绝对不能提交
+/keystore/
+*.jks
+*.keystore
+keystore.properties
+
 # IDE
 .idea/
 *.iml
