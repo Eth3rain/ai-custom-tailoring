@@ -1,0 +1,81 @@
+package com.eth3rain.customtailoring.agent
+
+import com.eth3rain.customtailoring.domain.ActionType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AgentActionParserTest {
+
+    @Test
+    fun `actions in a fenced block are extracted and removed from the text`() {
+        val raw = "先去量体吧。\n```actions\n" +
+            "[{\"type\":\"NAVIGATE\",\"target\":\"measure\",\"label\":\"开始量体\"}," +
+            "{\"type\":\"SET_MODE\",\"target\":\"cloud\",\"label\":\"切到云端\",\"requiresConfirm\":true}]\n" +
+            "```"
+
+        val parsed = AgentActionParser.parse(raw)
+
+        assertEquals("先去量体吧。", parsed.text)
+        assertEquals(2, parsed.actions.size)
+        assertEquals(ActionType.NAVIGATE, parsed.actions[0].type)
+        assertEquals("measure", parsed.actions[0].target)
+        assertEquals("开始量体", parsed.actions[0].label)
+        assertEquals(false, parsed.actions[0].requiresConfirm)
+        assertEquals(ActionType.SET_MODE, parsed.actions[1].type)
+        assertEquals(true, parsed.actions[1].requiresConfirm)
+    }
+
+    @Test
+    fun `an object wrapping the array is also accepted`() {
+        val raw = "好的。\n```actions\n{\"actions\":[{\"type\":\"NAVIGATE\",\"target\":\"models\",\"label\":\"看模型\"}]}\n```"
+
+        val parsed = AgentActionParser.parse(raw)
+
+        assertEquals("好的。", parsed.text)
+        assertEquals(listOf("看模型"), parsed.actions.map { it.label })
+    }
+
+    @Test
+    fun `unknown fields in an action are ignored`() {
+        val raw = "```actions\n[{\"type\":\"NAVIGATE\",\"target\":\"home\",\"label\":\"回首页\",\"extra\":1}]\n```"
+
+        val parsed = AgentActionParser.parse(raw)
+
+        assertEquals(1, parsed.actions.size)
+        assertEquals("home", parsed.actions[0].target)
+    }
+
+    @Test
+    fun `text without a block is returned untouched`() {
+        val parsed = AgentActionParser.parse("  这里没有操作。\n")
+
+        assertEquals("这里没有操作。", parsed.text)
+        assertTrue(parsed.actions.isEmpty())
+    }
+
+    @Test
+    fun `a broken block is dropped without actions`() {
+        val raw = "先看看。\n```actions\n[{not json\n```"
+
+        val parsed = AgentActionParser.parse(raw)
+
+        assertEquals("先看看。", parsed.text)
+        assertTrue(parsed.actions.isEmpty())
+    }
+
+    @Test
+    fun `actions without a label are dropped`() {
+        val raw = "```actions\n[{\"type\":\"NAVIGATE\",\"target\":\"home\",\"label\":\"  \"}]\n```"
+
+        assertTrue(AgentActionParser.parse(raw).actions.isEmpty())
+    }
+
+    @Test
+    fun `a partial marker at the end is detected so streaming can hold it back`() {
+        assertEquals(2, AgentActionParser.trailingMarkerPrefixLength("回答``"))
+        assertEquals(10, AgentActionParser.trailingMarkerPrefixLength("回答```actions"))
+        assertEquals(0, AgentActionParser.trailingMarkerPrefixLength("回答完了。"))
+        assertEquals(0, AgentActionParser.trailingMarkerPrefixLength(""))
+    }
+}

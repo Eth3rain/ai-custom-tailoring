@@ -1,0 +1,19 @@
+# Gradle / Kotlin
+.gradle/
+.kotlin/
+/build/
+/app/build/
+/.tmp/
+/local.properties
+
+# IDE
+.idea/
+*.iml
+.navigation/
+/captures/
+.externalNativeBuild/
+.cxx/
+
+# OS
+.DS_Store
+Thumbs.db

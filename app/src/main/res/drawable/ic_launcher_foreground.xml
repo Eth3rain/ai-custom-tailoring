@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 人台剪影 + 软尺：108dp 画布，图形落在中央 66dp 安全区内 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 软尺（斜向弧线，尾端带刻度感） -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F2C48D"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:pathData="M30,82 C38,88 50,90 60,87" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F2C48D"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:pathData="M36,84 L35,81 M43,86 L42,83 M50,87.5 L49.5,84.5 M57,87 L56,84" />
+    <!-- 人台 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,28 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M50.5,39 L57.5,39 C58,42 60,44.5 63.5,46.5 C67.5,48.7 70,52 70,56 C70,58.5 68,59.5 66,58.5 L62.5,56.5 L62.5,79 L45.5,79 L45.5,56.5 L42,58.5 C40,59.5 38,58.5 38,56 C38,52 40.5,48.7 44.5,46.5 C48,44.5 50,42 50.5,39 Z" />
+</vector>
