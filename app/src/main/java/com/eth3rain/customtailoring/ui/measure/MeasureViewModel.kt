@@ -82,11 +82,12 @@ class MeasureViewModel(
     init {
         viewModelScope.launch {
             val record = initialRecordId?.let { container.records.get(it) }
+            val photos = record?.photoPaths.orEmpty()
             _state.update {
                 it.copy(
-                    photoPaths = record?.photoPaths.orEmpty(),
+                    photoPaths = photos,
                     hints = record?.hints ?: MeasurementHints(),
-                    step = if (record?.photoPaths.isNullOrEmpty()) MeasureStep.GUIDE else MeasureStep.PHOTOS,
+                    step = MeasureFlow.startStep(photos.size),
                 )
             }
         }
@@ -102,12 +103,7 @@ class MeasureViewModel(
         _state.update { it.copy(importing = true, error = null) }
         viewModelScope.launch {
             val imported = uris.mapNotNull { container.photos.import(it) }
-            _state.update { it.copy(photoPaths = (it.photoPaths + imported).distinct(), importing = false) }
-            if (imported.isEmpty()) {
-                _state.update { it.copy(error = "没能读取这些照片，请换一张试试") }
-            } else {
-                persistDraft()
-            }
+            acceptImported(imported, failureMessage = "没能读取这些照片，请换一张试试")
         }
     }
 
@@ -116,15 +112,25 @@ class MeasureViewModel(
         viewModelScope.launch {
             val imported = container.photos.importFile(target.file.path)
             container.photos.discardCapture(target)
-            _state.update {
-                it.copy(
-                    photoPaths = if (imported != null) it.photoPaths + imported else it.photoPaths,
-                    importing = false,
-                    error = if (imported != null) null else "没能读取刚拍的照片",
-                )
-            }
-            if (imported != null) persistDraft()
+            acceptImported(listOfNotNull(imported), failureMessage = "没能读取刚拍的照片")
         }
+    }
+
+    /** 把导入好的照片并入记录，并按流程规则推进步骤；一张都没导入成功时给出提示。 */
+    private suspend fun acceptImported(imported: List<String>, failureMessage: String) {
+        if (imported.isEmpty()) {
+            _state.update { it.copy(importing = false, error = failureMessage) }
+            return
+        }
+        _state.update {
+            val photos = (it.photoPaths + imported).distinct()
+            it.copy(
+                photoPaths = photos,
+                importing = false,
+                step = MeasureFlow.stepAfterPhotosAdded(it.step, photos.size),
+            )
+        }
+        persistDraft()
     }
 
     fun removePhoto(path: String) {

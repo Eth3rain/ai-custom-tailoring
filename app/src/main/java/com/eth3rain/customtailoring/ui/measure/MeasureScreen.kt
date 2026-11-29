@@ -138,7 +138,12 @@ fun MeasureScreen(
         StepIndicator(state.step)
 
         when (state.step) {
-            MeasureStep.GUIDE -> GuideStep(onTakePhoto = ::takePhoto, onPickPhotos = ::pickPhotos)
+            MeasureStep.GUIDE -> GuideStep(
+                importing = state.importing,
+                error = state.error,
+                onTakePhoto = ::takePhoto,
+                onPickPhotos = ::pickPhotos,
+            )
             MeasureStep.PHOTOS -> PhotosStep(
                 state = state,
                 onTakePhoto = ::takePhoto,
@@ -196,7 +201,12 @@ private fun StepIndicator(step: MeasureStep) {
 // ─────────────────────────────── 第一步：拍摄指引 ───────────────────────────────
 
 @Composable
-private fun GuideStep(onTakePhoto: () -> Unit, onPickPhotos: () -> Unit) {
+private fun GuideStep(
+    importing: Boolean,
+    error: String?,
+    onTakePhoto: () -> Unit,
+    onPickPhotos: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -212,16 +222,39 @@ private fun GuideStep(onTakePhoto: () -> Unit, onPickPhotos: () -> Unit) {
         GuideItem(Icons.Outlined.AccessibilityNew, "全身入镜，自然站立", "手臂微微张开离开身体，离镜头 2 到 3 米")
         GuideItem(Icons.Outlined.PhotoLibrary, "正面加侧面更准确", "至少一张正面全身照，再加一张侧面照效果更好")
         Spacer(Modifier.height(24.dp))
-        Button(onClick = onTakePhoto, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+        Button(
+            onClick = onTakePhoto,
+            enabled = !importing,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) {
             Icon(Icons.Outlined.PhotoCamera, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text("拍照")
         }
         Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = onPickPhotos, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+        OutlinedButton(
+            onClick = onPickPhotos,
+            enabled = !importing,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) {
             Icon(Icons.Outlined.PhotoLibrary, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text("从相册选择")
+        }
+        // 导入照片需要一点时间，期间让用户知道正在处理，避免重复点击
+        if (importing) {
+            Spacer(Modifier.height(12.dp))
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "正在处理照片…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        error?.let {
+            Spacer(Modifier.height(12.dp))
+            ErrorNotice(it)
         }
         Spacer(Modifier.height(24.dp))
     }
