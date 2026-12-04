@@ -73,7 +73,7 @@ class AppContainer(app: Application) {
         ),
     )
 
-    /** AI 助手的选择入口。 */
+    /** 使用向导（接入的大模型）的选择入口。 */
     val agent = AgentRouter(
         settings = settings,
         cloud = OpenAiAgentGateway(http, json, settings),

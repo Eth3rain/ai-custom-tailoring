@@ -3,6 +3,7 @@ package com.eth3rain.customtailoring.ui.records
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -51,6 +52,7 @@ class RecordsViewModel(container: AppContainer) : ViewModel() {
 
 @Composable
 fun RecordsScreen(
+    onBack: () -> Unit,
     onOpen: (String) -> Unit,
     onCreate: () -> Unit,
 ) {
@@ -59,21 +61,29 @@ fun RecordsScreen(
     var pendingDelete by remember { mutableStateOf<TailoringRecord?>(null) }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle(title = "记录", subtitle = "每一次量体与设计都保存在本机")
+        ScreenTitle(
+            title = "记录",
+            subtitle = "每一次量体与设计都保存在本机",
+            onBack = onBack,
+        )
 
         if (records.isEmpty()) {
             EmptyState(
                 icon = Icons.Outlined.History,
                 title = "还没有记录",
                 subtitle = "完成一次量体后，结果会显示在这里",
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .navigationBarsPadding(),
                 actionLabel = "开始量体",
                 onAction = onCreate,
             )
         } else {
             LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(bottom = 96.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .navigationBarsPadding(),
+                contentPadding = PaddingValues(bottom = 24.dp),
             ) {
                 items(records, key = { it.id }) { record ->
                     RecordRow(

@@ -8,12 +8,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FabPosition
@@ -49,8 +49,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.eth3rain.customtailoring.ui.agent.AgentScreen
+import com.eth3rain.customtailoring.ui.community.CommunityScreen
 import com.eth3rain.customtailoring.ui.components.LocalSnackbarHostState
 import com.eth3rain.customtailoring.ui.home.HomeScreen
+import com.eth3rain.customtailoring.ui.me.MeScreen
 import com.eth3rain.customtailoring.ui.measure.MeasureScreen
 import com.eth3rain.customtailoring.ui.pattern.PatternScreen
 import com.eth3rain.customtailoring.ui.records.RecordDetailScreen
@@ -67,16 +69,16 @@ private class TopLevelDestination(
 
 private val topLevelDestinations = listOf(
     TopLevelDestination(Routes.HOME, "工作台", Icons.Outlined.Home, Icons.Filled.Home),
-    TopLevelDestination(Routes.RECORDS, "记录", Icons.Outlined.History, Icons.Filled.History),
-    TopLevelDestination(Routes.SETTINGS, "设置", Icons.Outlined.Settings, Icons.Filled.Settings),
+    TopLevelDestination(Routes.COMMUNITY, "社区", Icons.Outlined.Forum, Icons.Filled.Forum),
+    TopLevelDestination(Routes.ME, "我的", Icons.Outlined.Person, Icons.Filled.Person),
 )
 
 /**
  * 应用外壳。导航分两层：
  *
- * - 外层管详情页。标签页面在最底下，量体、制版、试穿、AI 助手等详情页在它上面整屏滑入滑出。
+ * - 外层管详情页。标签页面在最底下，量体、记录、设置、使用向导等详情页在它上面整屏滑入滑出。
  *   这样进出详情页时，底部导航栏随标签页面一起移动，不会在原地伸缩挤压页面。
- * - 内层管标签页，之间只做淡入淡出。
+ * - 内层管三个标签页，之间只做淡入淡出。
  *
  * 返回手势进行中时页面跟着手指滑动，松手后从当前位置继续滑完，两段用的是同一套过渡。
  */
@@ -85,7 +87,7 @@ fun MainScreen() {
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // 「要切到哪个标签页」的请求。AI 助手在详情页里发起切换时，需要先退回标签页面再切换。
+    // 「要切到哪个标签页」的请求。使用向导在详情页里发起切换时，需要先退回标签页面再切换。
     var pendingTab by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun openTab(route: String) {
@@ -95,6 +97,12 @@ fun MainScreen() {
 
     fun back() {
         navController.popBackStack()
+    }
+
+    /** 使用向导说要去某个页面：标签页先退回标签页面再切换，其余页面从当前位置打开。 */
+    fun openFromGuide(target: String) {
+        val route = Routes.fromGuide(target) ?: return
+        if (route in Routes.topLevel) openTab(route) else navController.navigate(route)
     }
 
     CompositionLocalProvider(LocalSnackbarHostState provides snackbarHostState) {
@@ -140,7 +148,7 @@ fun MainScreen() {
                                     popUpTo(Routes.MAIN)
                                 }
                             },
-                            onOpenSettings = { openTab(Routes.SETTINGS) },
+                            onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         )
                     }
                 }
@@ -154,7 +162,7 @@ fun MainScreen() {
                             recordId = entry.arguments?.getString("recordId").orEmpty(),
                             onBack = ::back,
                             onTryOn = { navController.navigate(Routes.tryOn(it)) },
-                            onOpenSettings = { openTab(Routes.SETTINGS) },
+                            onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         )
                     }
                 }
@@ -185,13 +193,26 @@ fun MainScreen() {
                     }
                 }
 
+                composable(Routes.RECORDS) {
+                    Page {
+                        RecordsScreen(
+                            onBack = ::back,
+                            onOpen = { navController.navigate(Routes.recordDetail(it)) },
+                            onCreate = { navController.navigate(Routes.measure()) },
+                        )
+                    }
+                }
+
+                composable(Routes.SETTINGS) {
+                    Page { SettingsScreen(onBack = ::back) }
+                }
+
                 composable(Routes.AGENT) {
                     Page {
                         AgentScreen(
                             onClose = ::back,
-                            onNavigate = navController::navigate,
-                            onNavigateTopLevel = ::openTab,
-                            onOpenSettings = { openTab(Routes.SETTINGS) },
+                            onOpen = ::openFromGuide,
+                            onOpenRoute = navController::navigate,
                         )
                     }
                 }
@@ -218,7 +239,7 @@ private fun Page(content: @Composable () -> Unit) {
     ) { content() }
 }
 
-/** 底部标签页，连同底部导航栏和 AI 助手按钮。 */
+/** 三个底部标签页，连同底部导航栏和使用向导按钮。 */
 @Composable
 private fun MainTabsScreen(
     pendingTab: String?,
@@ -268,9 +289,9 @@ private fun MainTabsScreen(
             ExtendedFloatingActionButton(
                 onClick = { onOpenDetail(Routes.AGENT) },
                 icon = { Icon(Icons.Outlined.SmartToy, contentDescription = null) },
-                text = { Text("AI 助手") },
+                text = { Text("使用向导") },
                 // 悬浮按钮的文字不会自动进入无障碍树，这里显式补上
-                modifier = Modifier.semantics { contentDescription = "打开 AI 助手" },
+                modifier = Modifier.semantics { contentDescription = "打开使用向导" },
                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
             )
@@ -293,14 +314,11 @@ private fun MainTabsScreen(
             composable(Routes.HOME) {
                 HomeScreen(onNavigate = onOpenDetail)
             }
-            composable(Routes.RECORDS) {
-                RecordsScreen(
-                    onOpen = { onOpenDetail(Routes.recordDetail(it)) },
-                    onCreate = { onOpenDetail(Routes.measure()) },
-                )
+            composable(Routes.COMMUNITY) {
+                CommunityScreen()
             }
-            composable(Routes.SETTINGS) {
-                SettingsScreen()
+            composable(Routes.ME) {
+                MeScreen(onOpen = onOpenDetail)
             }
         }
     }

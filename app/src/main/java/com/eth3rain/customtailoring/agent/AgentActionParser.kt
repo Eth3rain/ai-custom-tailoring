@@ -1,7 +1,6 @@
 package com.eth3rain.customtailoring.agent
 
 import com.eth3rain.customtailoring.domain.AgentAction
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonObject
@@ -38,9 +37,10 @@ object AgentActionParser {
             is JsonArray -> element
             else -> element.jsonObject["actions"] as? JsonArray ?: return emptyList()
         }
-        return runCatching { json.decodeFromJsonElement(ListSerializer(AgentAction.serializer()), array) }
-            .getOrDefault(emptyList())
-            .filter { it.label.isNotBlank() }
+        // 一条一条解析：某一条读不出来（比如旧版本才有的 type）只丢掉这一条，不影响其余的
+        return array.mapNotNull { element ->
+            runCatching { json.decodeFromJsonElement(AgentAction.serializer(), element) }.getOrNull()
+        }.filter { it.label.isNotBlank() }
     }
 
     /**

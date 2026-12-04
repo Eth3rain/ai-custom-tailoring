@@ -2,6 +2,7 @@ package com.eth3rain.customtailoring.ui.navigation
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -10,10 +11,35 @@ class RoutesTest {
     @Test
     fun `the tab page is the root and holds exactly the three bottom tabs`() {
         // 底部导航栏按这个集合切换标签页；量体等详情页不在这里面
-        assertEquals(setOf(Routes.HOME, Routes.RECORDS, Routes.SETTINGS), Routes.topLevel)
+        assertEquals(setOf(Routes.HOME, Routes.COMMUNITY, Routes.ME), Routes.topLevel)
         assertFalse(Routes.topLevel.contains(Routes.MAIN))
         assertFalse(Routes.topLevel.contains(Routes.MEASURE))
         assertFalse(Routes.topLevel.contains(Routes.AGENT))
+    }
+
+    @Test
+    fun `records and settings are pages under Me, not tabs`() {
+        assertFalse(Routes.RECORDS in Routes.topLevel)
+        assertFalse(Routes.SETTINGS in Routes.topLevel)
+    }
+
+    @Test
+    fun `page names used by the guide resolve to routes`() {
+        // 协议里写的是页面名，这里换成真正的路由
+        assertEquals(Routes.HOME, Routes.fromGuide("home"))
+        assertEquals(Routes.COMMUNITY, Routes.fromGuide("community"))
+        assertEquals(Routes.ME, Routes.fromGuide("me"))
+        assertEquals(Routes.RECORDS, Routes.fromGuide("records"))
+        assertEquals(Routes.SETTINGS, Routes.fromGuide("settings"))
+        assertEquals(Routes.measure(), Routes.fromGuide("measure"))
+    }
+
+    @Test
+    fun `unknown page names are rejected so the guide cannot open anything else`() {
+        assertNull(Routes.fromGuide("models"))
+        assertNull(Routes.fromGuide(""))
+        assertNull(Routes.fromGuide("https://example.com"))
+        assertNull(Routes.fromGuide("pattern/r1"))
     }
 
     @Test

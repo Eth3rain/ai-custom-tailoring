@@ -12,6 +12,7 @@ import com.eth3rain.customtailoring.domain.AgentRequest
 import com.eth3rain.customtailoring.domain.EngineAction
 import com.eth3rain.customtailoring.domain.EngineKind
 import com.eth3rain.customtailoring.agent.AgentRouter
+import com.eth3rain.customtailoring.ui.navigation.Routes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,7 +41,7 @@ data class AgentUiState(
     val busy: Boolean = false,
     /** 这次对话用的引擎。 */
     val gatewayKind: EngineKind? = null,
-    /** 没有配置真实 Agent，正在用演示助手。 */
+    /** 没有配置真实的大模型，正在用演示向导。 */
     val usedDemo: Boolean = false,
     val unavailableReason: String? = null,
     val unavailableAction: EngineAction? = null,
@@ -161,9 +162,5 @@ class AgentViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun isKnownNavigateTarget(target: String): Boolean = target in NAVIGATE_TARGETS
-
-    private companion object {
-        val NAVIGATE_TARGETS = setOf("home", "measure", "records", "settings")
-    }
+    fun isKnownNavigateTarget(target: String): Boolean = Routes.fromGuide(target) != null
 }

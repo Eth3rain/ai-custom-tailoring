@@ -65,6 +65,18 @@ class AgentActionParserTest {
     }
 
     @Test
+    fun `an action the app does not know is skipped and the others still work`() {
+        // 服务可能返回这个版本已经不认识的 type，不能连累同一块里的其他操作
+        val raw = "```actions\n" +
+            "[{\"type\":\"TELEPORT\",\"target\":\"x\",\"label\":\"传送\"}," +
+            "{\"type\":\"NAVIGATE\",\"target\":\"home\",\"label\":\"回首页\"}]\n```"
+
+        val parsed = AgentActionParser.parse(raw)
+
+        assertEquals(listOf("回首页"), parsed.actions.map { it.label })
+    }
+
+    @Test
     fun `actions without a label are dropped`() {
         val raw = "```actions\n[{\"type\":\"NAVIGATE\",\"target\":\"home\",\"label\":\"  \"}]\n```"
 

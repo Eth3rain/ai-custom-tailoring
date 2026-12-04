@@ -66,9 +66,10 @@ import kotlinx.coroutines.launch
 @Composable
 fun AgentScreen(
     onClose: () -> Unit,
-    onNavigate: (String) -> Unit,
-    onNavigateTopLevel: (String) -> Unit,
-    onOpenSettings: () -> Unit,
+    /** 向导说要去某个页面：参数是协议里的页面名，例如 records、home、measure。 */
+    onOpen: (String) -> Unit,
+    /** 「继续上次的」：参数是量体 / 制版 / 试穿页面的路由。 */
+    onOpenRoute: (String) -> Unit,
 ) {
     val vm: AgentViewModel = appViewModel(key = "agent") { AgentViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -80,12 +81,12 @@ fun AgentScreen(
         when (action.type) {
             ActionType.NAVIGATE -> {
                 onClose()
-                if (action.target == "measure") onNavigate("measure") else onNavigateTopLevel(action.target)
+                onOpen(action.target)
             }
 
             ActionType.CONTINUE_RECORD -> scope.launch {
                 onClose()
-                onNavigate(vm.continueRoute())
+                onOpenRoute(vm.continueRoute())
             }
         }
     }
@@ -106,7 +107,7 @@ fun AgentScreen(
             .imePadding(),
     ) {
         BackTopBar(
-            title = "AI 助手",
+            title = "使用向导",
             onBack = onClose,
             actions = {
                 IconButton(onClick = vm::clear, enabled = state.messages.isNotEmpty()) {
@@ -118,9 +119,9 @@ fun AgentScreen(
         when {
             state.unavailableReason != null -> Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                 ErrorNotice(
-                    text = "${state.unavailableReason}。可以先在设置里填写服务地址和模型名，或者打开演示模式。",
+                    text = "${state.unavailableReason}。可以先在设置里填写服务地址、API Key 和模型名，或者打开演示模式。",
                     actionLabel = state.unavailableAction?.let(::actionLabel),
-                    onAction = { fixAction(state.unavailableAction, onOpenSettings) },
+                    onAction = { fixAction(state.unavailableAction) { onOpen("settings") } },
                 )
             }
 
@@ -131,7 +132,7 @@ fun AgentScreen(
                 EngineBadge(state.gatewayKind!!)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (state.usedDemo) "当前是内置的演示助手" else "回答由你配置的服务生成",
+                    if (state.usedDemo) "当前是内置的演示向导" else "回答由你配置的服务生成",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -183,7 +184,7 @@ fun AgentScreen(
     confirmAction?.let { action ->
         AlertDialog(
             onDismissRequest = { confirmAction = null },
-            title = { Text("助手的建议") },
+            title = { Text("向导的建议") },
             text = { Text("要执行「${action.label}」吗？") },
             confirmButton = {
                 TextButton(onClick = {
@@ -219,10 +220,10 @@ private fun Welcome() {
             )
         }
         Spacer(Modifier.height(16.dp))
-        Text("我是量体成衣的 AI 助手", style = MaterialTheme.typography.titleLarge)
+        Text("我是使用向导", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(6.dp))
         Text(
-            "可以问我怎么拍照、数据保存在哪里，也可以让我直接带你去做某一步。",
+            "不知道怎么用这个应用？问我就行。我可以教你操作，也可以直接带你去做某一步。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

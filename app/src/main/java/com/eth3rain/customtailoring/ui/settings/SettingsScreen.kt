@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,6 +35,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -112,104 +115,108 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(onBack: () -> Unit) {
     val vm: SettingsViewModel = appViewModel { SettingsViewModel(it) }
     val settings by vm.settings.collectAsStateWithLifecycle()
     val cloudTest by vm.cloudTest.collectAsStateWithLifecycle()
     val agentTest by vm.agentTest.collectAsStateWithLifecycle()
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 96.dp),
-    ) {
-        item { ScreenTitle(title = "设置", subtitle = "量体服务、AI 助手与外观") }
+    Column(Modifier.fillMaxSize()) {
+        ScreenTitle(title = "设置", subtitle = "量体服务、使用向导与外观", onBack = onBack)
 
-        item { SettingsSection("外观") }
-        item {
-            SettingRow(
-                title = "主题",
-                subtitle = "深色模式更适合夜间使用",
-                trailing = {
-                    ThemeModeSelector(
-                        mode = settings.themeMode,
-                        onChange = { mode -> vm.update { it.copy(themeMode = mode) } },
-                    )
-                },
-            )
-        }
-        item {
-            SettingSwitch(
-                title = "跟随壁纸取色",
-                subtitle = "Android 12 及以上可用，关闭后使用品牌配色",
-                checked = settings.dynamicColor,
-                onCheckedChange = { value -> vm.update { it.copy(dynamicColor = value) } },
-            )
-        }
-
-        item { SettingsSection("量体服务") }
-        item {
-            SettingSwitch(
-                title = "演示模式",
-                subtitle = "未填写量体服务地址时，用演示数据走通全部流程",
-                checked = settings.demoMode,
-                onCheckedChange = { value -> vm.update { it.copy(demoMode = value) } },
-            )
-        }
-        item {
-            SettingField(
-                value = settings.cloudBaseUrl,
-                onValueChange = { value -> vm.update { it.copy(cloudBaseUrl = value) } },
-                label = "量体服务地址",
-                placeholder = "https://api.example.com",
-                trailing = {
-                    TextButton(onClick = vm::testCloud, enabled = cloudTest != TestState.Running) { Text("测试") }
-                },
-            )
-        }
-        item { TestResult(cloudTest, Modifier.padding(horizontal = 20.dp)) }
-
-        item { SettingsSection("AI 助手") }
-        item {
-            SettingField(
-                value = settings.agentBaseUrl,
-                onValueChange = { value -> vm.update { it.copy(agentBaseUrl = value) } },
-                label = "助手服务地址（OpenAI 兼容）",
-                placeholder = "https://api.example.com/v1",
-            )
-        }
-        item {
-            ApiKeyField(
-                value = settings.agentApiKey,
-                onValueChange = { value -> vm.update { it.copy(agentApiKey = value) } },
-                label = "API Key",
-                placeholder = "sk-…",
-            )
-        }
-        item {
-            SettingField(
-                value = settings.agentModel,
-                onValueChange = { value -> vm.update { it.copy(agentModel = value) } },
-                label = "模型名",
-                placeholder = "由你的 Agent 服务决定",
-                keyboardType = KeyboardType.Text,
-                trailing = {
-                    TextButton(onClick = vm::testAgent, enabled = agentTest != TestState.Running) { Text("测试") }
-                },
-            )
-        }
-        item { TestResult(agentTest, Modifier.padding(horizontal = 20.dp)) }
-
-        item { SettingsSection("关于") }
-        item {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                Text("量体成衣 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "隐私说明：量体和制版由云端大模型完成，照片和身体数据会发送到上面配置的量体服务；" +
-                        "使用 AI 助手时，对话内容会发送到你自己配置的助手服务器。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            item { SettingsSection("外观") }
+            item {
+                SettingRow(
+                    title = "主题",
+                    subtitle = "深色模式更适合夜间使用",
+                    trailing = {
+                        ThemeModeSelector(
+                            mode = settings.themeMode,
+                            onChange = { mode -> vm.update { it.copy(themeMode = mode) } },
+                        )
+                    },
                 )
+            }
+            item {
+                SettingSwitch(
+                    title = "跟随壁纸取色",
+                    subtitle = "Android 12 及以上可用，关闭后使用品牌配色",
+                    checked = settings.dynamicColor,
+                    onCheckedChange = { value -> vm.update { it.copy(dynamicColor = value) } },
+                )
+            }
+
+            item { SettingsSection("量体服务") }
+            item {
+                SettingSwitch(
+                    title = "演示模式",
+                    subtitle = "未填写量体服务地址时，用演示数据走通全部流程",
+                    checked = settings.demoMode,
+                    onCheckedChange = { value -> vm.update { it.copy(demoMode = value) } },
+                )
+            }
+            item {
+                SettingField(
+                    value = settings.cloudBaseUrl,
+                    onValueChange = { value -> vm.update { it.copy(cloudBaseUrl = value) } },
+                    label = "量体服务地址",
+                    placeholder = "https://api.example.com",
+                    trailing = {
+                        TextButton(onClick = vm::testCloud, enabled = cloudTest != TestState.Running) { Text("测试") }
+                    },
+                )
+            }
+            item { TestResult(cloudTest, Modifier.padding(horizontal = 20.dp)) }
+
+            item { SettingsSection("使用向导") }
+            item {
+                SettingField(
+                    value = settings.agentBaseUrl,
+                    onValueChange = { value -> vm.update { it.copy(agentBaseUrl = value) } },
+                    label = "向导服务地址（OpenAI 兼容）",
+                    placeholder = "https://api.example.com/v1",
+                )
+            }
+            item {
+                ApiKeyField(
+                    value = settings.agentApiKey,
+                    onValueChange = { value -> vm.update { it.copy(agentApiKey = value) } },
+                    label = "API Key",
+                    placeholder = "sk-…",
+                )
+            }
+            item {
+                SettingField(
+                    value = settings.agentModel,
+                    onValueChange = { value -> vm.update { it.copy(agentModel = value) } },
+                    label = "模型名",
+                    placeholder = "由你的向导服务决定",
+                    keyboardType = KeyboardType.Text,
+                    trailing = {
+                        TextButton(onClick = vm::testAgent, enabled = agentTest != TestState.Running) { Text("测试") }
+                    },
+                )
+            }
+            item { TestResult(agentTest, Modifier.padding(horizontal = 20.dp)) }
+
+            item { SettingsSection("关于") }
+            item {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    Text("量体成衣 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "隐私说明：量体和制版由云端大模型完成，照片和身体数据会发送到上面配置的量体服务；" +
+                            "和向导对话时，内容会发送到你自己配置的向导服务器。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

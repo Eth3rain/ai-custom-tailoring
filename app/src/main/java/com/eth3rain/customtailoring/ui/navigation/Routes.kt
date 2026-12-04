@@ -5,9 +5,15 @@ object Routes {
     /** 承载底部标签页的外层页面。详情页在它之上进出。 */
     const val MAIN = "main"
 
+    // 底部标签页
     const val HOME = "home"
+    const val COMMUNITY = "community"
+    const val ME = "me"
+
+    // 「我的」下面的页面
     const val RECORDS = "records"
     const val SETTINGS = "settings"
+
     const val MEASURE = "measure?recordId={recordId}"
     const val PATTERN = "pattern/{recordId}"
     const val TRY_ON = "tryon/{recordId}"
@@ -15,7 +21,14 @@ object Routes {
     const val AGENT = "agent"
 
     /** 底部标签页的路由。 */
-    val topLevel = setOf(HOME, RECORDS, SETTINGS)
+    val topLevel = setOf(HOME, COMMUNITY, ME)
+
+    /** 使用向导协议里写的页面名对应的路由；不是约定的页面名时返回 null。 */
+    fun fromGuide(target: String): String? = when (target) {
+        HOME, COMMUNITY, ME, RECORDS, SETTINGS -> target
+        "measure" -> measure()
+        else -> null
+    }
 
     fun measure(recordId: String? = null): String =
         if (recordId == null) "measure" else "measure?recordId=$recordId"
