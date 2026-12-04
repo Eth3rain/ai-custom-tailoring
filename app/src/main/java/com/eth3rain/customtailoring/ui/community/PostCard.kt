@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -15,15 +16,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -70,6 +80,7 @@ fun postText(text: String, topicColor: Color): AnnotatedString = buildAnnotatedS
 /**
  * 一条动态的卡片：作者行、文字、配图、话题。
  * [trailing] 放在作者行右边（关注按钮），[footer] 放在卡片底部（点赞和评论栏）。
+ * 点卡片本身是 [onOpen]；点头像或昵称是 [onOpenAuthor]；点话题标签是 [onTopic]。
  */
 @Composable
 fun PostCard(
@@ -80,6 +91,8 @@ fun PostCard(
     trailing: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
     onOpen: (() -> Unit)? = null,
+    onOpenAuthor: (() -> Unit)? = null,
+    onTopic: ((String) -> Unit)? = null,
 ) {
     Card(
         modifier = modifier
@@ -89,7 +102,7 @@ fun PostCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-            AuthorRow(post, author, timeLabel, trailing)
+            AuthorRow(post, author, timeLabel, trailing, onOpenAuthor)
             if (post.text.isNotBlank()) {
                 Spacer(Modifier.height(10.dp))
                 Text(
@@ -104,12 +117,90 @@ fun PostCard(
             }
             if (post.topics.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
-                TopicChips(post.topics)
+                TopicChips(post.topics, onClick = onTopic)
             }
             if (footer != null) {
                 Spacer(Modifier.height(10.dp))
                 footer()
             }
+        }
+    }
+}
+
+/** 点赞和评论栏：点赞数、评论数，评论数为 0 时只显示图标。 */
+@Composable
+fun PostActions(
+    post: Post,
+    commentCount: Int,
+    modifier: Modifier = Modifier,
+    onLike: () -> Unit,
+    onComment: () -> Unit,
+) {
+    Row(modifier.fillMaxWidth()) {
+        ActionButton(
+            icon = if (post.liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            label = if (post.likeCount > 0) post.likeCount.toString() else "赞",
+            contentDescription = if (post.liked) "取消点赞" else "点赞",
+            emphasized = post.liked,
+            onClick = onLike,
+        )
+        Spacer(Modifier.width(8.dp))
+        ActionButton(
+            icon = Icons.AutoMirrored.Outlined.Chat,
+            label = if (commentCount > 0) commentCount.toString() else "评论",
+            contentDescription = "评论",
+            emphasized = false,
+            onClick = onComment,
+        )
+    }
+}
+
+@Composable
+private fun ActionButton(
+    icon: ImageVector,
+    label: String,
+    contentDescription: String,
+    emphasized: Boolean,
+    onClick: () -> Unit,
+) {
+    val tint = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = Modifier
+            .clip(MaterialTheme.shapes.extraLarge)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = tint)
+    }
+}
+
+/** 关注按钮：没关注时是醒目的「关注」，已关注变成描边的「已关注」，再点一下取消关注。 */
+@Composable
+fun FollowButton(
+    following: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (following) {
+        OutlinedButton(
+            onClick = onClick,
+            modifier = modifier.height(32.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+            shape = MaterialTheme.shapes.extraLarge,
+        ) { Text("已关注", style = MaterialTheme.typography.labelLarge) }
+    } else {
+        FilledTonalButton(
+            onClick = onClick,
+            modifier = modifier.height(32.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+            shape = MaterialTheme.shapes.extraLarge,
+        ) {
+            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(2.dp))
+            Text("关注", style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -120,46 +211,55 @@ private fun AuthorRow(
     author: PostAuthor,
     timeLabel: String,
     trailing: (@Composable () -> Unit)?,
+    onOpenAuthor: (() -> Unit)?,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(author.avatarPath, author.nickname, size = 40.dp)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        val authorModifier = Modifier
+            .clip(MaterialTheme.shapes.extraLarge)
+            .let { if (onOpenAuthor != null) it.clickable(onClick = onOpenAuthor) else it }
+        Row(
+            modifier = authorModifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Avatar(author.avatarPath, author.nickname, size = 40.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        author.nickname,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (author.isMe) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "我",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.extraSmall)
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    author.nickname,
-                    style = MaterialTheme.typography.titleSmall,
+                    buildString {
+                        append(timeLabel)
+                        if (post.isExample) append(" · 已授权用作拍摄示例")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
                 )
-                if (author.isMe) {
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        "我",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .clip(MaterialTheme.shapes.extraSmall)
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .padding(horizontal = 6.dp, vertical = 1.dp),
-                    )
-                }
             }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                buildString {
-                    append(timeLabel)
-                    if (post.isExample) append(" · 已授权用作拍摄示例")
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
         if (trailing != null) {
             Spacer(Modifier.width(8.dp))
@@ -168,9 +268,9 @@ private fun AuthorRow(
     }
 }
 
-/** 话题标签。 */
+/** 话题标签；[onClick] 不为空时可以点进去看同一个话题的动态。 */
 @Composable
-fun TopicChips(topics: List<String>, modifier: Modifier = Modifier) {
+fun TopicChips(topics: List<String>, modifier: Modifier = Modifier, onClick: ((String) -> Unit)? = null) {
     Row(
         modifier = modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -183,6 +283,7 @@ fun TopicChips(topics: List<String>, modifier: Modifier = Modifier) {
                 modifier = Modifier
                     .clip(MaterialTheme.shapes.extraSmall)
                     .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
+                    .let { if (onClick != null) it.clickable { onClick(topic) }.padding(horizontal = 2.dp) else it }
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }

@@ -9,12 +9,17 @@ const val MAX_POST_IMAGES = 9
 /** 一条动态文字的最大长度。 */
 const val MAX_POST_TEXT = 500
 
+/** 一条评论的最大长度。 */
+const val MAX_COMMENT_TEXT = 200
+
 /** 社区里的一位用户。 */
 @Serializable
 data class CommunityUser(
     val id: String,
     val nickname: String,
     val bio: String = "",
+    /** 关注这位用户的人数。 */
+    val followers: Int = 0,
 ) {
     companion object {
         /** 这台手机上的用户在社区里的固定身份，不随本地 / 云端账户变化。 */
@@ -35,9 +40,23 @@ data class Post(
     val topics: List<String> = emptyList(),
     /** 作者同意把这条动态的照片用作拍摄示例。 */
     val allowAsExample: Boolean = false,
+    /** 点赞数。 */
+    val likeCount: Int = 0,
+    /** 本人是否已经点过赞。 */
+    val liked: Boolean = false,
 ) {
     val isExample: Boolean get() = allowAsExample && imagePaths.isNotEmpty()
 }
+
+/** 一条评论。 */
+@Serializable
+data class Comment(
+    val id: String,
+    val postId: String,
+    val authorId: String,
+    val createdAt: Long,
+    val text: String,
+)
 
 /** 发布动态时的内容。话题从文字里解析，不用单独传。 */
 data class PostDraft(
@@ -55,6 +74,12 @@ interface CommunityRepository {
     /** 除本人以外的用户，按 id 索引。 */
     val users: StateFlow<Map<String, CommunityUser>>
 
+    /** 全部评论，最新的在前。 */
+    val comments: StateFlow<List<Comment>>
+
+    /** 本人关注的用户 id。 */
+    val following: StateFlow<Set<String>>
+
     suspend fun ensureLoaded()
 
     suspend fun post(id: String): Post?
@@ -64,12 +89,80 @@ interface CommunityRepository {
     /** 修改文字和示例授权；配图发布后不能更换。话题跟着新文字重新解析。 */
     suspend fun update(id: String, text: String, allowAsExample: Boolean)
 
+    /** 删除本人的动态，连同它的评论和不再使用的配图。 */
     suspend fun delete(id: String)
+
+    /** 点赞或取消点赞。 */
+    suspend fun toggleLike(id: String)
+
+    /** 给一条动态发评论；动态不存在或文字为空时返回 null。 */
+    suspend fun addComment(postId: String, text: String): Comment?
+
+    /** 只能删除本人的评论。 */
+    suspend fun deleteComment(id: String)
+
+    /** 关注或取消关注，返回操作之后是否已关注。不能关注自己。 */
+    suspend fun toggleFollow(userId: String): Boolean
 
     /** 同意用作拍摄示例的动态，最新的在前。 */
     suspend fun examplePosts(): List<Post>
 
     fun isMine(post: Post): Boolean = post.authorId == CommunityUser.ME
+
+    fun isMine(comment: Comment): Boolean = comment.authorId == CommunityUser.ME
+}
+
+/** 信息流的筛选和搜索规则，都是纯函数，界面按需组合。 */
+object CommunityQueries {
+
+    /** 「关注」栏目：只看关注的人发的动态。 */
+    fun following(posts: List<Post>, following: Set<String>): List<Post> =
+        posts.filter { it.authorId in following }
+
+    fun byAuthor(posts: List<Post>, userId: String): List<Post> =
+        posts.filter { it.authorId == userId }
+
+    fun commentsOf(comments: List<Comment>, postId: String): List<Comment> =
+        comments.filter { it.postId == postId }
+
+    fun inTopic(posts: List<Post>, topic: String): List<Post> =
+        posts.filter { topic in it.topics }
+
+    /** 热门话题：按动态数量从多到少，数量相同的先出现的在前。 */
+    fun hotTopics(posts: List<Post>, limit: Int = 8): List<String> = buildList {
+        posts.forEach { post -> post.topics.forEach { if (it !in this) add(it) } }
+    }.sortedByDescending { topic -> posts.count { topic in it.topics } }
+        .take(limit.coerceAtLeast(0))
+
+    /** 搜索词：去掉首尾空白和开头的 #，不区分大小写。 */
+    fun normalizeQuery(raw: String): String = raw.trim().trimStart('#').lowercase()
+
+    /** 文字、话题或作者昵称里带搜索词的动态；搜索词以 # 开头时只按话题找。搜索词为空时返回空列表。 */
+    fun search(posts: List<Post>, users: Map<String, CommunityUser>, rawQuery: String): List<Post> {
+        val query = normalizeQuery(rawQuery)
+        if (query.isEmpty()) return emptyList()
+        val byTopic = posts.filter { post -> post.topics.any { it.lowercase().contains(query) } }
+        if (rawQuery.trimStart().startsWith("#")) return byTopic
+        return posts.filter { post ->
+            post.text.lowercase().contains(query) ||
+                post in byTopic ||
+                users[post.authorId]?.nickname?.lowercase()?.contains(query) == true
+        }
+    }
+
+    /** 昵称里带搜索词的用户。 */
+    fun matchUsers(users: Collection<CommunityUser>, rawQuery: String): List<CommunityUser> {
+        val query = normalizeQuery(rawQuery)
+        if (query.isEmpty()) return emptyList()
+        return users.filter { it.nickname.lowercase().contains(query) }
+    }
+
+    /** 带搜索词的话题，按热门程度排序。 */
+    fun matchTopics(posts: List<Post>, rawQuery: String): List<String> {
+        val query = normalizeQuery(rawQuery)
+        if (query.isEmpty()) return emptyList()
+        return hotTopics(posts, Int.MAX_VALUE).filter { it.lowercase().contains(query) }
+    }
 }
 
 /** 示例授权条款的占位文案，正式上线前需要项目方过目。 */

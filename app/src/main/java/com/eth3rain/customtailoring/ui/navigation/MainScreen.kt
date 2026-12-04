@@ -52,6 +52,10 @@ import com.eth3rain.customtailoring.ui.agent.AgentScreen
 import com.eth3rain.customtailoring.ui.community.CommunityScreen
 import com.eth3rain.customtailoring.ui.community.ComposeScreen
 import com.eth3rain.customtailoring.ui.community.MyPostsScreen
+import com.eth3rain.customtailoring.ui.community.PostDetailScreen
+import com.eth3rain.customtailoring.ui.community.SearchScreen
+import com.eth3rain.customtailoring.ui.community.TopicScreen
+import com.eth3rain.customtailoring.ui.community.UserPageScreen
 import com.eth3rain.customtailoring.ui.components.LocalSnackbarHostState
 import com.eth3rain.customtailoring.ui.home.HomeScreen
 import com.eth3rain.customtailoring.ui.me.AccountScreen
@@ -204,6 +208,51 @@ fun MainScreen() {
                             onBack = ::back,
                             onEdit = { navController.navigate(Routes.compose(it)) },
                             onCompose = { navController.navigate(Routes.compose()) },
+                        )
+                    }
+                }
+
+                composable(Routes.SEARCH) {
+                    Page {
+                        SearchScreen(onBack = ::back, onOpen = navController::navigate)
+                    }
+                }
+
+                composable(
+                    route = Routes.TOPIC,
+                    arguments = listOf(navArgument("topic") { type = NavType.StringType }),
+                ) { entry ->
+                    Page {
+                        TopicScreen(
+                            topic = entry.arguments?.getString("topic").orEmpty(),
+                            onBack = ::back,
+                            onOpen = navController::navigate,
+                        )
+                    }
+                }
+
+                composable(
+                    route = Routes.POST,
+                    arguments = listOf(navArgument("postId") { type = NavType.StringType }),
+                ) { entry ->
+                    Page {
+                        PostDetailScreen(
+                            postId = entry.arguments?.getString("postId").orEmpty(),
+                            onBack = ::back,
+                            onOpen = navController::navigate,
+                        )
+                    }
+                }
+
+                composable(
+                    route = Routes.USER,
+                    arguments = listOf(navArgument("userId") { type = NavType.StringType }),
+                ) { entry ->
+                    Page {
+                        UserPageScreen(
+                            userId = entry.arguments?.getString("userId").orEmpty(),
+                            onBack = ::back,
+                            onOpen = navController::navigate,
                         )
                     }
                 }

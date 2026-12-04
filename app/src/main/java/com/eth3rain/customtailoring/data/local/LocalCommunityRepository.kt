@@ -1,8 +1,10 @@
 package com.eth3rain.customtailoring.data.local
 
 import com.eth3rain.customtailoring.data.mock.DemoCommunity
+import com.eth3rain.customtailoring.domain.Comment
 import com.eth3rain.customtailoring.domain.CommunityRepository
 import com.eth3rain.customtailoring.domain.CommunityUser
+import com.eth3rain.customtailoring.domain.MAX_COMMENT_TEXT
 import com.eth3rain.customtailoring.domain.MAX_POST_IMAGES
 import com.eth3rain.customtailoring.domain.MAX_POST_TEXT
 import com.eth3rain.customtailoring.domain.Post
@@ -25,11 +27,14 @@ data class CommunityData(
     val seeded: Boolean = false,
     val users: List<CommunityUser> = emptyList(),
     val posts: List<Post> = emptyList(),
+    val comments: List<Comment> = emptyList(),
+    /** 本人关注的用户 id。 */
+    val following: List<String> = emptyList(),
 )
 
 /**
  * 社区数据的本机实现：全部数据存为应用私有目录下的一个 JSON 文件。
- * 后端接口给出之前，发布、修改、删除都只发生在本机。
+ * 后端接口给出之前，发布、修改、删除、点赞、评论、关注都只发生在本机。
  */
 class LocalCommunityRepository(
     communityFile: File,
@@ -48,9 +53,17 @@ class LocalCommunityRepository(
 
     private val _users = MutableStateFlow<Map<String, CommunityUser>>(emptyMap())
 
+    private val _comments = MutableStateFlow<List<Comment>>(emptyList())
+
+    private val _following = MutableStateFlow<Set<String>>(emptySet())
+
     override val posts: StateFlow<List<Post>> = _posts.asStateFlow()
 
     override val users: StateFlow<Map<String, CommunityUser>> = _users.asStateFlow()
+
+    override val comments: StateFlow<List<Comment>> = _comments.asStateFlow()
+
+    override val following: StateFlow<Set<String>> = _following.asStateFlow()
 
     override suspend fun ensureLoaded() = change { it }
 
@@ -102,12 +115,71 @@ class LocalCommunityRepository(
             // 只能删自己的动态
             val target = data.posts.firstOrNull { it.id == id && isMine(it) } ?: return@change data
             removed = target
-            data.copy(posts = data.posts - target)
+            data.copy(
+                posts = data.posts - target,
+                comments = data.comments.filterNot { it.postId == id },
+            )
         }
         val target = removed ?: return
         // 同一张图可能被别的动态引用，只删没人用的
         val stillUsed = _posts.value.flatMapTo(mutableSetOf()) { it.imagePaths }
         target.imagePaths.filter { it !in stillUsed }.forEach(deleteImage)
+    }
+
+    override suspend fun toggleLike(id: String) {
+        change { data ->
+            data.copy(
+                posts = data.posts.map {
+                    if (it.id != id) {
+                        it
+                    } else {
+                        // 取消点赞时数量不会减到负数
+                        it.copy(liked = !it.liked, likeCount = (it.likeCount + if (it.liked) -1 else 1).coerceAtLeast(0))
+                    }
+                },
+            )
+        }
+    }
+
+    override suspend fun addComment(postId: String, text: String): Comment? {
+        val clean = text.trim().take(MAX_COMMENT_TEXT)
+        if (clean.isEmpty()) return null
+        val comment = Comment(
+            id = UUID.randomUUID().toString(),
+            postId = postId,
+            authorId = CommunityUser.ME,
+            createdAt = System.currentTimeMillis(),
+            text = clean,
+        )
+        var added: Comment? = null
+        change { data ->
+            // 动态已经删掉就不能再评论
+            if (data.posts.none { it.id == postId }) return@change data
+            added = comment
+            data.copy(comments = listOf(comment) + data.comments)
+        }
+        return added
+    }
+
+    override suspend fun deleteComment(id: String) {
+        change { data -> data.copy(comments = data.comments.filterNot { it.id == id && isMine(it) }) }
+    }
+
+    override suspend fun toggleFollow(userId: String): Boolean {
+        if (userId == CommunityUser.ME) return false
+        var nowFollowing = false
+        change { data ->
+            val next = if (userId in data.following) data.following - userId else data.following + userId
+            nowFollowing = userId in next
+            data.copy(
+                following = next,
+                // 主页上的关注者人数跟着变
+                users = data.users.map {
+                    if (it.id != userId) it else it.copy(followers = (it.followers + if (nowFollowing) 1 else -1).coerceAtLeast(0))
+                },
+            )
+        }
+        return nowFollowing
     }
 
     override suspend fun examplePosts(): List<Post> {
@@ -127,6 +199,8 @@ class LocalCommunityRepository(
         if (next != current || !stored.seeded) store.write(next)
         _posts.value = next.posts.sortedByDescending { it.createdAt }
         _users.value = next.users.associateBy { it.id }
+        _comments.value = next.comments.sortedByDescending { it.createdAt }
+        _following.value = next.following.toSet()
         Unit
     }
 }

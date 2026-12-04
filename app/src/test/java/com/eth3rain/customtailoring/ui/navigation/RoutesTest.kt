@@ -72,4 +72,30 @@ class RoutesTest {
     fun `agent page is a fixed route`() {
         assertEquals("agent", Routes.AGENT)
     }
+
+    @Test
+    fun `community detail routes carry their id in the path`() {
+        assertEquals("post/p1", Routes.post("p1"))
+        assertEquals("user/u_ling", Routes.user("u_ling"))
+        assertEquals("search", Routes.SEARCH)
+        assertTrue(Routes.POST.endsWith("/{postId}"))
+        assertTrue(Routes.USER.endsWith("/{userId}"))
+        // 详情页的路由都不在底部标签页里
+        assertFalse(Routes.topLevel.any { it.contains("post") || it.contains("user") || it.contains("search") })
+    }
+
+    @Test
+    fun `a topic is percent-encoded so slashes and spaces cannot break the route`() {
+        // 中文按 UTF-8 逐字节编码
+        assertEquals("topic/%E8%A1%AC%E8%A1%AB", Routes.topic("衬衫"))
+        // 斜杠不编码的话会被当成路径的分隔
+        assertEquals("topic/a%2Fb%20c", Routes.topic("a/b c"))
+        // 不用编码的字符保持原样
+        assertEquals("topic/skirt-A_1.~", Routes.topic("skirt-A_1.~"))
+    }
+
+    @Test
+    fun `the guide can open the community search page`() {
+        assertEquals(Routes.SEARCH, Routes.fromGuide("search"))
+    }
 }

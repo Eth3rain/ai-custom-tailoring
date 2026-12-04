@@ -73,10 +73,11 @@ class DemoAgentGateway : AgentGateway {
                 listOf(continueAction(context)),
             )
 
-            listOf("社区", "分享", "动态", "关注", "点赞", "评论", "投稿").any { it in q } -> Reply(
+            listOf("社区", "分享", "动态", "关注", "粉丝", "点赞", "评论", "投稿", "搜索", "话题").any { it in q } -> Reply(
                 "在「社区」可以分享自己的制衣效果，也可以看别人的作品，点赞、评论、关注。" +
+                    "顶上能搜索动态、话题和用户，热门话题可以直接点进去看。" +
                     "发布时如果同意相关条款，你的照片还可能出现在拍摄示例里。",
-                listOf(navigate("community", "去社区")),
+                listOf(navigate("community", "去社区"), navigate("search", "去搜索")),
             )
 
             listOf("账户", "账号", "资料", "昵称", "头像", "登录", "注册", "身高", "体重").any { it in q } -> Reply(

@@ -1,8 +1,10 @@
 package com.eth3rain.customtailoring.data.local
 
 import com.eth3rain.customtailoring.di.AppJson
+import com.eth3rain.customtailoring.domain.CommunityQueries
 import com.eth3rain.customtailoring.domain.CommunityUser
 import com.eth3rain.customtailoring.domain.MAX_POST_IMAGES
+import com.eth3rain.customtailoring.domain.MAX_COMMENT_TEXT
 import com.eth3rain.customtailoring.domain.MAX_POST_TEXT
 import com.eth3rain.customtailoring.domain.PostDraft
 import kotlinx.coroutines.test.runTest
@@ -52,6 +54,15 @@ class LocalCommunityRepositoryTest {
         // 有一条演示动态带图，并且授权用作拍摄示例
         assertTrue(repository.posts.value.any { it.imagePaths == listOf("/img/shirt_blue.jpg") })
         assertTrue(repository.examplePosts().isNotEmpty())
+        // 演示动态带点赞数，评论的时间都晚于对应动态
+        assertTrue(repository.posts.value.any { it.likeCount > 0 })
+        val comments = repository.comments.value
+        assertTrue(comments.size >= 3)
+        comments.forEach { comment ->
+            val post = repository.post(comment.postId)
+            assertNotNull(post)
+            assertTrue("评论 ${comment.id} 应晚于动态", comment.createdAt >= post!!.createdAt)
+        }
     }
 
     @Test
@@ -177,5 +188,145 @@ class LocalCommunityRepositoryTest {
         repository.ensureLoaded()
 
         assertTrue(repository.posts.value.none { it.authorId != CommunityUser.ME && it.imagePaths.isNotEmpty() })
+    }
+    @Test
+    fun `liking adds one and liking again takes it back`() = runTest {
+        val repository = repository()
+        repository.ensureLoaded()
+        val before = repository.post("p1")!!.likeCount
+
+        repository.toggleLike("p1")
+
+        val liked = repository.post("p1")!!
+        assertTrue(liked.liked)
+        assertEquals(before + 1, liked.likeCount)
+
+        repository.toggleLike("p1")
+
+        val unliked = repository.post("p1")!!
+        assertFalse(unliked.liked)
+        assertEquals(before, unliked.likeCount)
+    }
+
+    @Test
+    fun `the like count never drops below zero`() = runTest {
+        val repository = repository()
+        val post = repository.publish(PostDraft("没有赞的动态", listOf("/img/mine.jpg")))
+        // 点赞、取消各一次之后再取消一次，不该出现负数
+        repository.toggleLike(post.id)
+        repository.toggleLike(post.id)
+        assertEquals(0, repository.post(post.id)!!.likeCount)
+        assertFalse(repository.post(post.id)!!.liked)
+    }
+
+    @Test
+    fun `comments land on their post newest first and blank text is refused`() = runTest {
+        val repository = repository()
+        repository.ensureLoaded()
+
+        val first = repository.addComment("p2", "  腰线好看  ")
+        val second = repository.addComment("p2", "侧面照有用")
+
+        assertEquals("腰线好看", first!!.text)
+        assertNotNull(second)
+        assertEquals(
+            listOf(second!!.id, first.id),
+            CommunityQueries.commentsOf(repository.comments.value, "p2").map { it.id },
+        )
+        assertTrue(repository.isMine(first))
+        // 空白文字、不存在的动态都不能评论
+        assertNull(repository.addComment("p2", "   "))
+        assertNull(repository.addComment("no-such-post", "在吗"))
+    }
+
+    @Test
+    fun `a comment is cut to the length limit`() = runTest {
+        val repository = repository()
+
+        val comment = repository.addComment("p3", "长".repeat(MAX_COMMENT_TEXT + 20))!!
+
+        assertEquals(MAX_COMMENT_TEXT, comment.text.length)
+    }
+
+    @Test
+    fun `only my own comments can be deleted`() = runTest {
+        val repository = repository()
+        repository.ensureLoaded()
+        val mine = repository.addComment("p1", "我的评论")!!
+        val theirs = repository.comments.value.first { it.postId == "p1" && it.authorId != CommunityUser.ME }
+
+        repository.deleteComment(theirs.id)
+        repository.deleteComment(mine.id)
+
+        assertNotNull(repository.comments.value.firstOrNull { it.id == theirs.id })
+        assertNull(repository.comments.value.firstOrNull { it.id == mine.id })
+    }
+
+    @Test
+    fun `deleting a post takes its comments along`() = runTest {
+        val repository = repository()
+        val post = repository.publish(PostDraft("带评论的动态"))
+        repository.addComment(post.id, "第一条")
+        repository.addComment("p1", "别处的评论")
+        val elsewhere = repository.comments.value.count { it.postId == "p1" }
+
+        repository.delete(post.id)
+
+        // 这条动态的评论没了，别的动态的评论（包括演示数据里的）原样保留
+        assertTrue(repository.comments.value.none { it.postId == post.id })
+        assertEquals(elsewhere, repository.comments.value.count { it.postId == "p1" })
+    }
+
+    @Test
+    fun `following toggles and is remembered after a restart`() = runTest {
+        val repository = repository()
+        repository.ensureLoaded()
+        val followersBefore = repository.users.value.getValue("u_mu").followers
+
+        assertTrue(repository.toggleFollow("u_mu"))
+        assertTrue("u_mu" in repository.following.value)
+        // 主页上的关注者人数跟着变
+        assertEquals(followersBefore + 1, repository.users.value.getValue("u_mu").followers)
+
+        val restarted = repository()
+        restarted.ensureLoaded()
+
+        assertTrue("u_mu" in restarted.following.value)
+        assertEquals(followersBefore + 1, restarted.users.value.getValue("u_mu").followers)
+
+        assertFalse(restarted.toggleFollow("u_mu"))
+        assertFalse("u_mu" in restarted.following.value)
+        assertEquals(followersBefore, restarted.users.value.getValue("u_mu").followers)
+    }
+
+    @Test
+    fun `I cannot follow myself`() = runTest {
+        val repository = repository()
+        repository.ensureLoaded()
+
+        assertFalse(repository.toggleFollow(CommunityUser.ME))
+
+        assertFalse(CommunityUser.ME in repository.following.value)
+    }
+
+    @Test
+    fun `data saved before likes comments and following existed still opens`() = runTest {
+        // 第 4 个提交写出的文件：没有点赞、评论、关注的字段，也没有关注者人数
+        file().writeText(
+            """{"seeded":true,"users":[{"id":"u_old","nickname":"老用户","bio":"以前存的"}],""" +
+                """"posts":[{"id":"old1","authorId":"u_old","createdAt":10,"text":"旧动态 #旧话题",""" +
+                """"imagePaths":[],"topics":["旧话题"],"allowAsExample":false}]}""",
+        )
+
+        val repository = repository()
+        repository.ensureLoaded()
+
+        val post = repository.post("old1")
+        assertNotNull(post)
+        assertEquals(0, post!!.likeCount)
+        assertFalse(post.liked)
+        assertEquals(0, repository.users.value.getValue("u_old").followers)
+        assertEquals(emptyList<String>(), repository.following.value.toList())
+        assertTrue(repository.comments.value.isEmpty())
     }
 }
