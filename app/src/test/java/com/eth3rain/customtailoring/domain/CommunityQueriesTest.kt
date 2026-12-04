@@ -121,6 +121,39 @@ class CommunityQueriesTest {
     }
 
     @Test
+    fun `shooting examples come only from posts whose author consented`() {
+        val withConsent = post("p1", "u_a", "我的正面和侧面 #量体拍照", topics = listOf("量体拍照"))
+            .copy(imagePaths = listOf("/img/front.jpg", "/img/side.jpg"), allowAsExample = true)
+        // 勾了同意但没有配图，不算
+        val noImages = post("p2", "u_b", "只有文字").copy(allowAsExample = true)
+        // 有配图但没有勾同意，不算
+        val noConsent = post("p3", "u_b", "不想被当示例").copy(imagePaths = listOf("/img/private.jpg"))
+        val mine = post("m1", CommunityUser.ME, "我的投稿").copy(imagePaths = listOf("/img/mine.jpg"), allowAsExample = true)
+
+        val photos = CommunityQueries.examplePhotos(listOf(withConsent, noImages, noConsent, mine), users)
+
+        assertEquals(
+            listOf("/img/front.jpg", "/img/side.jpg", "/img/mine.jpg"),
+            photos.map { it.path },
+        )
+        assertEquals("裁缝阿玲", photos[0].authorName)
+        assertEquals("u_a", photos[0].authorId)
+        assertEquals(CommunityUser.ME, photos[2].authorId)
+    }
+
+    @Test
+    fun `an unknown example author gets a placeholder name`() {
+        val post = post("p1", "u_gone", "已经不存在的用户").copy(imagePaths = listOf("/img/a.jpg"), allowAsExample = true)
+
+        assertEquals("用户", CommunityQueries.examplePhotos(listOf(post), users).single().authorName)
+    }
+
+    @Test
+    fun `without consented posts there are no shooting examples`() {
+        assertEquals(emptyList<ExamplePhoto>(), CommunityQueries.examplePhotos(posts, users))
+    }
+
+    @Test
     fun `matching topics are suggested hottest first`() {
         assertEquals(listOf("衬衫"), CommunityQueries.matchTopics(posts, "衬"))
         assertEquals(listOf("自制成衣"), CommunityQueries.matchTopics(posts, "#自制"))

@@ -58,6 +58,13 @@ data class Comment(
     val text: String,
 )
 
+/** 一张可以用作拍摄示例的社区照片。 */
+data class ExamplePhoto(
+    val path: String,
+    val authorId: String,
+    val authorName: String,
+)
+
 /** 发布动态时的内容。话题从文字里解析，不用单独传。 */
 data class PostDraft(
     val text: String,
@@ -163,6 +170,16 @@ object CommunityQueries {
         if (query.isEmpty()) return emptyList()
         return hotTopics(posts, Int.MAX_VALUE).filter { it.lowercase().contains(query) }
     }
+
+    /**
+     * 拍摄示例：作者勾选了「同意用作拍摄示例」的动态里的照片，每张一条，沿用传入的先后顺序。
+     * 没有配图或没有同意的动态不算。
+     */
+    fun examplePhotos(posts: List<Post>, users: Map<String, CommunityUser>): List<ExamplePhoto> =
+        posts.filter { it.isExample }.flatMap { post ->
+            val name = if (post.authorId == CommunityUser.ME) "我" else users[post.authorId]?.nickname ?: "用户"
+            post.imagePaths.map { path -> ExamplePhoto(path = path, authorId = post.authorId, authorName = name) }
+        }
 }
 
 /** 示例授权条款的占位文案，正式上线前需要项目方过目。 */

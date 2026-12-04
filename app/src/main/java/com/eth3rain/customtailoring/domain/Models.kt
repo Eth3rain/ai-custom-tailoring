@@ -58,6 +58,9 @@ enum class Sex(val label: String) {
     UNSPECIFIED("不指定"),
 }
 
+/** 一次量体最多用几张照片。 */
+const val MAX_MEASURE_PHOTOS = 6
+
 /** 用户填写的辅助信息，可选，用于提高量体精度。 */
 @Serializable
 data class MeasurementHints(

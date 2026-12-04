@@ -9,13 +9,13 @@ class StepContainerTest {
 
     @Test
     fun `moving to a later step slides the new step in from the right`() {
-        assertEquals(1, stepSlideSign(fromOrdinal = MeasureStep.GUIDE.ordinal, toOrdinal = MeasureStep.PHOTOS.ordinal))
+        assertEquals(1, stepSlideSign(fromOrdinal = MeasureStep.PHOTOS.ordinal, toOrdinal = MeasureStep.HINTS.ordinal))
         assertEquals(1, stepSlideSign(fromOrdinal = PatternStep.DESIGN.ordinal, toOrdinal = PatternStep.RESULT.ordinal))
     }
 
     @Test
     fun `going back slides the previous step in from the left`() {
-        assertEquals(-1, stepSlideSign(MeasureStep.PHOTOS.ordinal, MeasureStep.GUIDE.ordinal))
+        assertEquals(-1, stepSlideSign(MeasureStep.HINTS.ordinal, MeasureStep.PHOTOS.ordinal))
         assertEquals(-1, stepSlideSign(MeasureStep.RESULT.ordinal, MeasureStep.HINTS.ordinal))
         assertEquals(-1, stepSlideSign(PatternStep.RESULT.ordinal, PatternStep.DESIGN.ordinal))
     }

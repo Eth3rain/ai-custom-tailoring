@@ -7,9 +7,12 @@ import androidx.lifecycle.viewModelScope
 import com.eth3rain.customtailoring.data.local.PhotoStore
 import com.eth3rain.customtailoring.di.AppContainer
 import com.eth3rain.customtailoring.domain.BodyMeasurements
+import com.eth3rain.customtailoring.domain.CommunityQueries
 import com.eth3rain.customtailoring.domain.EngineAction
 import com.eth3rain.customtailoring.domain.EngineKind
 import com.eth3rain.customtailoring.domain.EngineUnavailableException
+import com.eth3rain.customtailoring.domain.ExamplePhoto
+import com.eth3rain.customtailoring.domain.MAX_MEASURE_PHOTOS
 import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.domain.MeasurementEngine
 import com.eth3rain.customtailoring.domain.MeasurementHints
@@ -33,12 +36,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 
-/** 量体流程的五个步骤。 */
+/** 量体流程的四个步骤。 */
 enum class MeasureStep {
-    /** 拍摄指引。 */
-    GUIDE,
-
-    /** 选择照片。 */
+    /** 拍摄要点和选择照片在同一页里。 */
     PHOTOS,
 
     /** 填写辅助信息并确认推理方式。 */
@@ -53,7 +53,7 @@ enum class MeasureStep {
 
 data class MeasureUiState(
     val recordId: String? = null,
-    val step: MeasureStep = MeasureStep.GUIDE,
+    val step: MeasureStep = MeasureStep.PHOTOS,
     val photoPaths: List<String> = emptyList(),
     val hints: MeasurementHints = MeasurementHints(),
     val expectation: EngineExpectation = EngineExpectation(),
@@ -77,6 +77,11 @@ class MeasureViewModel(
     private val _state = MutableStateFlow(MeasureUiState(recordId = initialRecordId))
     val state: StateFlow<MeasureUiState> = _state.asStateFlow()
 
+    private val _examples = MutableStateFlow<List<ExamplePhoto>>(emptyList())
+
+    /** 拍摄示例：社区里作者同意用作示例的投稿照片，按动态从新到旧。 */
+    val examples: StateFlow<List<ExamplePhoto>> = _examples.asStateFlow()
+
     private val _notices = Channel<String>(Channel.BUFFERED)
 
     /** 只显示一次的提示，例如「这张照片已经添加过了」。 */
@@ -92,9 +97,14 @@ class MeasureViewModel(
                 it.copy(
                     photoPaths = photos,
                     hints = record?.hints ?: MeasurementHints(),
-                    step = MeasureFlow.startStep(photos.size),
                 )
             }
+            // 示例照片来自社区，读一次就够：进入这一页时社区数据已经定下来了
+            container.community.ensureLoaded()
+            _examples.value = CommunityQueries.examplePhotos(
+                container.community.posts.value,
+                container.community.users.value,
+            )
         }
     }
 
@@ -154,14 +164,14 @@ class MeasureViewModel(
             _state.update { it.copy(importing = false, error = if (skipped > 0) null else failureMessage) }
             return
         }
-        _state.update {
-            val photos = (it.photoPaths + picked.added).distinct()
-            it.copy(
-                photoPaths = photos,
-                importing = false,
-                step = MeasureFlow.stepAfterPhotosAdded(it.step, photos.size),
-            )
+        val merged = (_state.value.photoPaths + picked.added).distinct()
+        // 超出上限的照片不进记录，文件也随手删掉
+        val photos = merged.take(MAX_MEASURE_PHOTOS)
+        merged.drop(MAX_MEASURE_PHOTOS).forEach(container.photos::delete)
+        if (merged.size > photos.size) {
+            _notices.send("最多用 $MAX_MEASURE_PHOTOS 张照片，多出的 ${merged.size - photos.size} 张没有加入")
         }
+        _state.update { it.copy(photoPaths = photos, importing = false) }
         persistDraft()
     }
 
@@ -264,8 +274,7 @@ class MeasureViewModel(
             MeasureStep.ANALYZING -> cancelAnalysis()
             MeasureStep.RESULT -> _state.update { it.copy(step = MeasureStep.HINTS, error = null) }
             MeasureStep.HINTS -> _state.update { it.copy(step = MeasureStep.PHOTOS, error = null) }
-            MeasureStep.PHOTOS -> _state.update { it.copy(step = MeasureStep.GUIDE, error = null) }
-            MeasureStep.GUIDE -> Unit
+            MeasureStep.PHOTOS -> Unit
         }
     }
 
