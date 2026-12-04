@@ -5,11 +5,8 @@ import kotlinx.serialization.Serializable
 /** Agent 可以请求前端执行的操作类型。 */
 @Serializable
 enum class ActionType {
-    /** 跳转页面。target 取 Routes 中的名称：home / measure / records / models / settings。 */
+    /** 跳转页面。target 取 Routes 中的名称：home / measure / records / settings。 */
     NAVIGATE,
-
-    /** 切换推理方式。target 取 local 或 cloud。 */
-    SET_MODE,
 
     /** 基于某条记录开始下一步。target 为记录 id，可为空表示最近一条。 */
     CONTINUE_RECORD,
@@ -30,7 +27,6 @@ data class AgentAction(
 @Serializable
 data class AgentContext(
     val currentRoute: String,
-    val inferenceMode: InferenceMode,
     val demoMode: Boolean,
     val recordSummary: String,
 )

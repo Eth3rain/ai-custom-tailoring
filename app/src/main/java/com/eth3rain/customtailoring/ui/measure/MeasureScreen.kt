@@ -72,7 +72,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eth3rain.customtailoring.data.local.PhotoStore
 import com.eth3rain.customtailoring.domain.BodyMeasurements
 import com.eth3rain.customtailoring.domain.EngineAction
-import com.eth3rain.customtailoring.domain.InferenceMode
 import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.domain.MeasurementHints
 import com.eth3rain.customtailoring.domain.Sex
@@ -98,12 +97,10 @@ fun MeasureScreen(
     recordId: String?,
     onBack: () -> Unit,
     onDone: (String) -> Unit,
-    onOpenModels: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val vm: MeasureViewModel = appViewModel(key = "measure") { MeasureViewModel(it, recordId) }
     val state by vm.state.collectAsStateWithLifecycle()
-    val inferenceMode by vm.inferenceMode.collectAsStateWithLifecycle()
 
     var pendingCapture by remember { mutableStateOf<PhotoStore.CaptureTarget?>(null) }
 
@@ -129,7 +126,7 @@ fun MeasureScreen(
         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
-    fun fix(action: EngineAction?) = fixAction(action, onOpenModels, onOpenSettings)
+    fun fix(action: EngineAction?) = fixAction(action, onOpenSettings)
 
     // 「这张照片已经添加过了」这类只提示一次的消息走全局提示条
     val snackbar = LocalSnackbarHostState.current
@@ -174,7 +171,6 @@ fun MeasureScreen(
                 )
                 MeasureStep.HINTS -> HintsStep(
                     state = state,
-                    inferenceMode = inferenceMode,
                     onHints = vm::setHints,
                     onChangePhotos = { vm.goTo(MeasureStep.PHOTOS) },
                     onStart = vm::analyze,
@@ -424,7 +420,6 @@ private fun PhotosStep(
 @Composable
 private fun HintsStep(
     state: MeasureUiState,
-    inferenceMode: InferenceMode,
     onHints: (MeasurementHints) -> Unit,
     onChangePhotos: () -> Unit,
     onStart: () -> Unit,
@@ -489,7 +484,7 @@ private fun HintsStep(
             )
             Spacer(Modifier.height(24.dp))
 
-            ExpectationCard(state.expectation, inferenceMode, onFixAction)
+            ExpectationCard(state.expectation, onFixAction)
             state.error?.let {
                 Spacer(Modifier.height(12.dp))
                 ErrorNotice(

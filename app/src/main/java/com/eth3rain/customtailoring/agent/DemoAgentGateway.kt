@@ -7,7 +7,6 @@ import com.eth3rain.customtailoring.domain.AgentEvent
 import com.eth3rain.customtailoring.domain.AgentGateway
 import com.eth3rain.customtailoring.domain.AgentRequest
 import com.eth3rain.customtailoring.domain.EngineKind
-import com.eth3rain.customtailoring.domain.InferenceMode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -40,6 +39,13 @@ class DemoAgentGateway : AgentGateway {
     private fun answer(question: String, context: AgentContext): Reply {
         val q = question.lowercase()
         return when {
+            // 数据和隐私的问题放在最前面：「照片和数据保存在哪里」也带有「照」字
+            listOf("隐私", "上传", "安全", "数据", "保存在哪", "存在哪").any { it in q } -> Reply(
+                "量体和制版都由云端模型完成，照片会上传到量体服务分析，手机上不需要下载任何模型。" +
+                    "量体结果和制版数据保存在本机的「记录」里，随时可以查看和删除。",
+                listOf(navigate("records", "看记录")),
+            )
+
             listOf("拍", "照", "姿势", "全身").any { it in q } -> Reply(
                 "拍量体照片有三个要点：\n" +
                     "1. 穿贴身的薄衣服，站在纯色墙前，光线均匀；\n" +
@@ -48,24 +54,6 @@ class DemoAgentGateway : AgentGateway {
                     "拍完后到「AI 量体」里上传就行。",
                 listOf(navigate("measure", "去量体")),
             )
-
-            listOf("本地", "云端", "下载", "模型", "离线", "隐私").any { it in q } -> {
-                val toCloud = context.inferenceMode == InferenceMode.LOCAL
-                Reply(
-                    "本地模型把计算放在手机上做，照片不会离开手机，也没有网络要求，但要先在「模型」页下载模型。" +
-                        "云端模型不占手机存储，精度通常更高，不过照片会上传到你配置的服务器。" +
-                        "你现在选的是「${context.inferenceMode.label}」。",
-                    listOf(
-                        navigate("models", "查看模型"),
-                        AgentAction(
-                            type = ActionType.SET_MODE,
-                            target = if (toCloud) "cloud" else "local",
-                            label = if (toCloud) "切换到云端" else "切换到本地",
-                            requiresConfirm = true,
-                        ),
-                    ),
-                )
-            }
 
             listOf("制版", "款式", "设计", "衬衫", "西装", "裤").any { it in q } -> Reply(
                 "制版有两种方式：上传一张喜欢的衣服照片让 AI 参考，或者直接告诉 AI 想要的品类、风格、面料和颜色。" +
@@ -79,7 +67,7 @@ class DemoAgentGateway : AgentGateway {
                 listOf(continueAction(context)),
             )
 
-            listOf("尺码", "规格", "胸围", "腰围", "数据", "准吗", "精度").any { it in q } -> Reply(
+            listOf("尺码", "规格", "胸围", "腰围", "数据", "准吗", "准不准", "精度").any { it in q } -> Reply(
                 "量体结果包含身高、体重、颈围、肩宽、胸围、腰围、臀围等 11 项，每项都有测量说明。" +
                     "数值可以手动微调，保存后在「记录」里随时能查。结果准不准取决于模型，照片质量很关键。",
                 listOf(navigate("records", "看记录")),
@@ -87,7 +75,7 @@ class DemoAgentGateway : AgentGateway {
 
             else -> Reply(
                 "我是量体成衣的 AI 助手。这个应用能做三件事：上传照片量体、让 AI 按你的喜好制版、在三维人体上试穿。" +
-                    "你可以问我怎么拍照、本地和云端模型怎么选，也可以让我直接带你去做某一步。",
+                    "你可以问我怎么拍照、数据存在哪里，也可以让我直接带你去做某一步。",
                 listOf(navigate("measure", "开始量体")),
             )
         }

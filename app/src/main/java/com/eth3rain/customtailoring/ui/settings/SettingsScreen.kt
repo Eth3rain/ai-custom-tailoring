@@ -52,12 +52,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.eth3rain.customtailoring.BuildConfig
 import com.eth3rain.customtailoring.data.local.AppSettings
 import com.eth3rain.customtailoring.data.local.ThemeMode
 import com.eth3rain.customtailoring.data.remote.ConnectionTester
 import com.eth3rain.customtailoring.di.AppContainer
 import com.eth3rain.customtailoring.ui.appViewModel
-import com.eth3rain.customtailoring.ui.components.InferenceModeSelector
 import com.eth3rain.customtailoring.ui.components.ScreenTitle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -122,7 +122,7 @@ fun SettingsScreen() {
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 96.dp),
     ) {
-        item { ScreenTitle(title = "设置", subtitle = "推理方式、服务地址与外观") }
+        item { ScreenTitle(title = "设置", subtitle = "量体服务、AI 助手与外观") }
 
         item { SettingsSection("外观") }
         item {
@@ -146,21 +146,11 @@ fun SettingsScreen() {
             )
         }
 
-        item { SettingsSection("推理") }
-        item {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                Text("默认推理方式", style = MaterialTheme.typography.bodyLarge)
-                Spacer(Modifier.height(8.dp))
-                InferenceModeSelector(
-                    mode = settings.inferenceMode,
-                    onModeChange = { mode -> vm.update { it.copy(inferenceMode = mode) } },
-                )
-            }
-        }
+        item { SettingsSection("量体服务") }
         item {
             SettingSwitch(
                 title = "演示模式",
-                subtitle = "本地模型未下载、云端也未配置时，用演示数据走通全部流程",
+                subtitle = "未填写量体服务地址时，用演示数据走通全部流程",
                 checked = settings.demoMode,
                 onCheckedChange = { value -> vm.update { it.copy(demoMode = value) } },
             )
@@ -169,7 +159,7 @@ fun SettingsScreen() {
             SettingField(
                 value = settings.cloudBaseUrl,
                 onValueChange = { value -> vm.update { it.copy(cloudBaseUrl = value) } },
-                label = "云端服务地址",
+                label = "量体服务地址",
                 placeholder = "https://api.example.com",
                 trailing = {
                     TextButton(onClick = vm::testCloud, enabled = cloudTest != TestState.Running) { Text("测试") }
@@ -177,15 +167,6 @@ fun SettingsScreen() {
             )
         }
         item { TestResult(cloudTest, Modifier.padding(horizontal = 20.dp)) }
-        item {
-            SettingField(
-                value = settings.modelRegistryUrl,
-                onValueChange = { value -> vm.update { it.copy(modelRegistryUrl = value) } },
-                label = "模型清单地址（可选）",
-                placeholder = "https://api.example.com/models.json",
-                supportingText = "留空时使用应用内置的模型清单",
-            )
-        }
 
         item { SettingsSection("AI 助手") }
         item {
@@ -221,11 +202,11 @@ fun SettingsScreen() {
         item { SettingsSection("关于") }
         item {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                Text("量体成衣 0.1.0", style = MaterialTheme.typography.bodyLarge)
+                Text("量体成衣 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "隐私说明：使用本地模型时，照片不会离开手机；使用云端模型或 AI 助手时，" +
-                        "照片和身体数据会发送到你自己在上面配置的服务器。",
+                    "隐私说明：量体和制版由云端大模型完成，照片和身体数据会发送到上面配置的量体服务；" +
+                        "使用 AI 助手时，对话内容会发送到你自己配置的助手服务器。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

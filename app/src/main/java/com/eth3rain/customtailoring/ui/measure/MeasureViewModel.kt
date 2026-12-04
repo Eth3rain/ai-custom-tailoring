@@ -10,7 +10,6 @@ import com.eth3rain.customtailoring.domain.BodyMeasurements
 import com.eth3rain.customtailoring.domain.EngineAction
 import com.eth3rain.customtailoring.domain.EngineKind
 import com.eth3rain.customtailoring.domain.EngineUnavailableException
-import com.eth3rain.customtailoring.domain.InferenceMode
 import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.domain.MeasurementEngine
 import com.eth3rain.customtailoring.domain.MeasurementHints
@@ -25,12 +24,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -85,10 +81,6 @@ class MeasureViewModel(
 
     /** 只显示一次的提示，例如「这张照片已经添加过了」。 */
     val notices: Flow<String> = _notices.receiveAsFlow()
-
-    val inferenceMode: StateFlow<InferenceMode> = container.settings.settings
-        .map { it.inferenceMode }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InferenceMode.LOCAL)
 
     private var analysisJob: Job? = null
 

@@ -16,9 +16,6 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
-# ---- ONNX Runtime（JNI 回调）----
--keep class ai.onnxruntime.** { *; }
-
 # ---- Filament / SceneView（JNI）----
 -keep class com.google.android.filament.** { *; }
 -keepclassmembers class * {

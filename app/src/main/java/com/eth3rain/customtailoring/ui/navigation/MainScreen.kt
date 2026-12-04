@@ -10,11 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -54,7 +52,6 @@ import com.eth3rain.customtailoring.ui.agent.AgentScreen
 import com.eth3rain.customtailoring.ui.components.LocalSnackbarHostState
 import com.eth3rain.customtailoring.ui.home.HomeScreen
 import com.eth3rain.customtailoring.ui.measure.MeasureScreen
-import com.eth3rain.customtailoring.ui.models.ModelsScreen
 import com.eth3rain.customtailoring.ui.pattern.PatternScreen
 import com.eth3rain.customtailoring.ui.records.RecordDetailScreen
 import com.eth3rain.customtailoring.ui.records.RecordsScreen
@@ -71,7 +68,6 @@ private class TopLevelDestination(
 private val topLevelDestinations = listOf(
     TopLevelDestination(Routes.HOME, "工作台", Icons.Outlined.Home, Icons.Filled.Home),
     TopLevelDestination(Routes.RECORDS, "记录", Icons.Outlined.History, Icons.Filled.History),
-    TopLevelDestination(Routes.MODELS, "模型", Icons.Outlined.Memory, Icons.Filled.Memory),
     TopLevelDestination(Routes.SETTINGS, "设置", Icons.Outlined.Settings, Icons.Filled.Settings),
 )
 
@@ -80,7 +76,7 @@ private val topLevelDestinations = listOf(
  *
  * - 外层管详情页。标签页面在最底下，量体、制版、试穿、AI 助手等详情页在它上面整屏滑入滑出。
  *   这样进出详情页时，底部导航栏随标签页面一起移动，不会在原地伸缩挤压页面。
- * - 内层管四个标签页，之间只做淡入淡出。
+ * - 内层管标签页，之间只做淡入淡出。
  *
  * 返回手势进行中时页面跟着手指滑动，松手后从当前位置继续滑完，两段用的是同一套过渡。
  */
@@ -144,7 +140,6 @@ fun MainScreen() {
                                     popUpTo(Routes.MAIN)
                                 }
                             },
-                            onOpenModels = { openTab(Routes.MODELS) },
                             onOpenSettings = { openTab(Routes.SETTINGS) },
                         )
                     }
@@ -159,7 +154,6 @@ fun MainScreen() {
                             recordId = entry.arguments?.getString("recordId").orEmpty(),
                             onBack = ::back,
                             onTryOn = { navController.navigate(Routes.tryOn(it)) },
-                            onOpenModels = { openTab(Routes.MODELS) },
                             onOpenSettings = { openTab(Routes.SETTINGS) },
                         )
                     }
@@ -224,7 +218,7 @@ private fun Page(content: @Composable () -> Unit) {
     ) { content() }
 }
 
-/** 四个底部标签页，连同底部导航栏和 AI 助手按钮。 */
+/** 底部标签页，连同底部导航栏和 AI 助手按钮。 */
 @Composable
 private fun MainTabsScreen(
     pendingTab: String?,
@@ -304,9 +298,6 @@ private fun MainTabsScreen(
                     onOpen = { onOpenDetail(Routes.recordDetail(it)) },
                     onCreate = { onOpenDetail(Routes.measure()) },
                 )
-            }
-            composable(Routes.MODELS) {
-                ModelsScreen()
             }
             composable(Routes.SETTINGS) {
                 SettingsScreen()

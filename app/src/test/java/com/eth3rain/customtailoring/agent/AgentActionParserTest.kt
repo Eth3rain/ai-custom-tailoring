@@ -11,7 +11,7 @@ class AgentActionParserTest {
     fun `actions in a fenced block are extracted and removed from the text`() {
         val raw = "先去量体吧。\n```actions\n" +
             "[{\"type\":\"NAVIGATE\",\"target\":\"measure\",\"label\":\"开始量体\"}," +
-            "{\"type\":\"SET_MODE\",\"target\":\"cloud\",\"label\":\"切到云端\",\"requiresConfirm\":true}]\n" +
+            "{\"type\":\"CONTINUE_RECORD\",\"target\":\"\",\"label\":\"继续上次的\",\"requiresConfirm\":true}]\n" +
             "```"
 
         val parsed = AgentActionParser.parse(raw)
@@ -22,18 +22,18 @@ class AgentActionParserTest {
         assertEquals("measure", parsed.actions[0].target)
         assertEquals("开始量体", parsed.actions[0].label)
         assertEquals(false, parsed.actions[0].requiresConfirm)
-        assertEquals(ActionType.SET_MODE, parsed.actions[1].type)
+        assertEquals(ActionType.CONTINUE_RECORD, parsed.actions[1].type)
         assertEquals(true, parsed.actions[1].requiresConfirm)
     }
 
     @Test
     fun `an object wrapping the array is also accepted`() {
-        val raw = "好的。\n```actions\n{\"actions\":[{\"type\":\"NAVIGATE\",\"target\":\"models\",\"label\":\"看模型\"}]}\n```"
+        val raw = "好的。\n```actions\n{\"actions\":[{\"type\":\"NAVIGATE\",\"target\":\"records\",\"label\":\"看记录\"}]}\n```"
 
         val parsed = AgentActionParser.parse(raw)
 
         assertEquals("好的。", parsed.text)
-        assertEquals(listOf("看模型"), parsed.actions.map { it.label })
+        assertEquals(listOf("看记录"), parsed.actions.map { it.label })
     }
 
     @Test

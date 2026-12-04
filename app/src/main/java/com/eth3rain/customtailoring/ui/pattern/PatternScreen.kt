@@ -63,7 +63,6 @@ import com.eth3rain.customtailoring.domain.EngineAction
 import com.eth3rain.customtailoring.domain.Fabric
 import com.eth3rain.customtailoring.domain.Fit
 import com.eth3rain.customtailoring.domain.GarmentCategory
-import com.eth3rain.customtailoring.domain.InferenceMode
 import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.domain.PatternResult
 import com.eth3rain.customtailoring.domain.PatternSource
@@ -94,12 +93,10 @@ fun PatternScreen(
     recordId: String,
     onBack: () -> Unit,
     onTryOn: (String) -> Unit,
-    onOpenModels: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val vm: PatternViewModel = appViewModel(key = "pattern") { PatternViewModel(it, recordId) }
     val state by vm.state.collectAsStateWithLifecycle()
-    val inferenceMode by vm.inferenceMode.collectAsStateWithLifecycle()
 
     var pendingCapture by remember { mutableStateOf<PhotoStore.CaptureTarget?>(null) }
 
@@ -121,7 +118,7 @@ fun PatternScreen(
         camera.launch(target.uri)
     }
 
-    fun fix(action: EngineAction?) = fixAction(action, onOpenModels, onOpenSettings)
+    fun fix(action: EngineAction?) = fixAction(action, onOpenSettings)
 
     // 设计页不拦截返回，交给外层导航做整页滑动。用 PredictiveBackHandler 而不是 BackHandler，
     // 手势进行中系统才不会播放默认的窗口缩放动画。
@@ -181,7 +178,6 @@ fun PatternScreen(
 
                     PatternStep.DESIGN -> DesignStep(
                         state = state,
-                        inferenceMode = inferenceMode,
                         onSpec = vm::updateSpec,
                         onTakePhoto = ::takePhoto,
                         onPickPhotos = {
@@ -203,7 +199,6 @@ fun PatternScreen(
 @Composable
 private fun DesignStep(
     state: PatternUiState,
-    inferenceMode: InferenceMode,
     onSpec: ((PatternSpec) -> PatternSpec) -> Unit,
     onTakePhoto: () -> Unit,
     onPickPhotos: () -> Unit,
@@ -318,7 +313,7 @@ private fun DesignStep(
             )
             Spacer(Modifier.height(16.dp))
 
-            ExpectationCard(state.expectation, inferenceMode, onFixAction)
+            ExpectationCard(state.expectation, onFixAction)
             state.error?.let {
                 Spacer(Modifier.height(12.dp))
                 ErrorNotice(

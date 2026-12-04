@@ -11,7 +11,6 @@ import com.eth3rain.customtailoring.domain.AgentMessage
 import com.eth3rain.customtailoring.domain.AgentRequest
 import com.eth3rain.customtailoring.domain.EngineAction
 import com.eth3rain.customtailoring.domain.EngineKind
-import com.eth3rain.customtailoring.domain.InferenceMode
 import com.eth3rain.customtailoring.agent.AgentRouter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -50,7 +49,7 @@ data class AgentUiState(
 /** 按当前状态给出的快捷提问。 */
 fun suggestionsFor(state: AgentUiState): List<String> = listOf(
     "怎么拍出合格的照片？",
-    "本地模型和云端模型怎么选？",
+    "照片和数据会保存在哪里？",
     if (state.usedDemo) "演示模式是什么意思？" else "量体结果准不准？",
     "带我去做下一步",
 )
@@ -147,15 +146,9 @@ class AgentViewModel(private val container: AppContainer) : ViewModel() {
         }
         return AgentContext(
             currentRoute = "agent",
-            inferenceMode = settings.inferenceMode,
             demoMode = settings.demoMode,
             recordSummary = summary,
         )
-    }
-
-    fun setMode(target: String) {
-        val mode = if (target.equals("cloud", ignoreCase = true)) InferenceMode.CLOUD else InferenceMode.LOCAL
-        viewModelScope.launch { container.settings.update { it.copy(inferenceMode = mode) } }
     }
 
     /** 「继续上次的」该去哪：有制版结果去试穿，有量体结果去制版，否则从头量体。 */
@@ -171,6 +164,6 @@ class AgentViewModel(private val container: AppContainer) : ViewModel() {
     fun isKnownNavigateTarget(target: String): Boolean = target in NAVIGATE_TARGETS
 
     private companion object {
-        val NAVIGATE_TARGETS = setOf("home", "measure", "records", "models", "settings")
+        val NAVIGATE_TARGETS = setOf("home", "measure", "records", "settings")
     }
 }

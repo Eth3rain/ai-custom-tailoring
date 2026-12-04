@@ -106,11 +106,6 @@ fun InfoChip(
 @Composable
 fun EngineBadge(kind: EngineKind, modifier: Modifier = Modifier) {
     val (icon, container, content) = when (kind) {
-        EngineKind.LOCAL -> Triple(
-            Icons.Outlined.Memory,
-            MaterialTheme.colorScheme.tertiaryContainer,
-            MaterialTheme.colorScheme.onTertiaryContainer,
-        )
         EngineKind.CLOUD -> Triple(
             Icons.Outlined.CloudDone,
             MaterialTheme.colorScheme.primaryContainer,

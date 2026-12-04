@@ -146,17 +146,9 @@ data class PatternResult(
     val durationMs: Long = 0,
 )
 
-/** 用户选择的推理方式。 */
-@Serializable
-enum class InferenceMode(val label: String) {
-    LOCAL("本地模型"),
-    CLOUD("云端模型"),
-}
-
-/** 实际执行推理的引擎。前端条件不满足时会回落到演示引擎。 */
+/** 实际执行推理的引擎。量体服务不可用时，演示模式下会回落到演示引擎。 */
 @Serializable
 enum class EngineKind(val label: String) {
-    LOCAL("本地"),
     CLOUD("云端"),
     DEMO("演示"),
 }

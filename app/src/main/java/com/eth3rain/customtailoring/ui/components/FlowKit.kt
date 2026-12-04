@@ -44,7 +44,6 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.eth3rain.customtailoring.domain.EngineAction
 import com.eth3rain.customtailoring.domain.EngineKind
-import com.eth3rain.customtailoring.domain.InferenceMode
 import com.eth3rain.customtailoring.domain.StageProgress
 import java.io.File
 
@@ -57,15 +56,13 @@ data class EngineExpectation(
 )
 
 fun actionLabel(action: EngineAction): String = when (action) {
-    EngineAction.DOWNLOAD_MODEL -> "去下载"
     EngineAction.CONFIGURE_CLOUD -> "去设置"
     EngineAction.CONFIGURE_AGENT -> "去设置"
     EngineAction.ENABLE_DEMO -> "去开启"
 }
 
-fun fixAction(action: EngineAction?, onOpenModels: () -> Unit, onOpenSettings: () -> Unit) {
+fun fixAction(action: EngineAction?, onOpenSettings: () -> Unit) {
     when (action) {
-        EngineAction.DOWNLOAD_MODEL -> onOpenModels()
         EngineAction.CONFIGURE_CLOUD, EngineAction.ENABLE_DEMO, EngineAction.CONFIGURE_AGENT -> onOpenSettings()
         null -> Unit
     }
@@ -75,7 +72,6 @@ fun fixAction(action: EngineAction?, onOpenModels: () -> Unit, onOpenSettings: (
 @Composable
 fun ExpectationCard(
     expectation: EngineExpectation,
-    mode: InferenceMode,
     onFixAction: (EngineAction?) -> Unit,
 ) {
     Surface(
@@ -101,17 +97,13 @@ fun ExpectationCard(
                     ) { Text(actionLabel(action)) }
                 }
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    EngineBadge(kind)
-                    Spacer(Modifier.width(8.dp))
-                    Text("你选择的是「${mode.label}」", style = MaterialTheme.typography.bodyMedium)
-                }
+                EngineBadge(kind)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    when {
-                        expectation.fallbackToDemo -> "条件还不满足，这次会用演示数据走通流程，结果不代表真实效果。"
-                        kind == EngineKind.LOCAL -> "数据只在这台手机上处理，不会上传。"
-                        else -> "数据会上传到你配置的服务器。"
+                    if (expectation.fallbackToDemo) {
+                        "还没有填写量体服务地址，这次用演示数据走通流程，结果不代表真实效果。"
+                    } else {
+                        "照片和身体数据会上传到你在设置里填写的量体服务。"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

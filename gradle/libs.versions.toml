@@ -14,7 +14,6 @@ serialization = "1.13.0"
 okhttp = "5.5.1"
 coil = "3.6.3"
 sceneview = "4.76.0"
-onnxruntime = "1.32.0"
 junit = "4.13.2"
 
 [libraries]
@@ -50,7 +49,6 @@ okhttp-sse = { group = "com.squareup.okhttp3", name = "okhttp-sse", version.ref 
 
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 sceneview = { group = "io.github.sceneview", name = "sceneview", version.ref = "sceneview" }
-onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntime" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 

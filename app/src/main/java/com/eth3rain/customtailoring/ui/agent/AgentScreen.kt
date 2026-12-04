@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eth3rain.customtailoring.domain.ActionType
 import com.eth3rain.customtailoring.domain.AgentAction
-import com.eth3rain.customtailoring.domain.InferenceMode
 import com.eth3rain.customtailoring.ui.appViewModel
 import com.eth3rain.customtailoring.ui.components.BackTopBar
 import com.eth3rain.customtailoring.ui.components.EngineBadge
@@ -82,12 +81,6 @@ fun AgentScreen(
             ActionType.NAVIGATE -> {
                 onClose()
                 if (action.target == "measure") onNavigate("measure") else onNavigateTopLevel(action.target)
-            }
-
-            ActionType.SET_MODE -> {
-                vm.setMode(action.target)
-                val label = if (action.target.equals("cloud", true)) InferenceMode.CLOUD.label else InferenceMode.LOCAL.label
-                scope.launch { snackbar.showSnackbar("已切换为「$label」") }
             }
 
             ActionType.CONTINUE_RECORD -> scope.launch {
@@ -127,7 +120,7 @@ fun AgentScreen(
                 ErrorNotice(
                     text = "${state.unavailableReason}。可以先在设置里填写服务地址和模型名，或者打开演示模式。",
                     actionLabel = state.unavailableAction?.let(::actionLabel),
-                    onAction = { fixAction(state.unavailableAction, onOpenSettings, onOpenSettings) },
+                    onAction = { fixAction(state.unavailableAction, onOpenSettings) },
                 )
             }
 
@@ -229,7 +222,7 @@ private fun Welcome() {
         Text("我是量体成衣的 AI 助手", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(6.dp))
         Text(
-            "可以问我怎么拍照、怎么选模型，也可以让我直接带你去做某一步。",
+            "可以问我怎么拍照、数据保存在哪里，也可以让我直接带你去做某一步。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

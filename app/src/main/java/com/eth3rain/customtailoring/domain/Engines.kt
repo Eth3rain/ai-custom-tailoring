@@ -30,10 +30,7 @@ class EngineUnavailableException(
 ) : Exception(message)
 
 enum class EngineAction {
-    /** 去模型页下载本地模型。 */
-    DOWNLOAD_MODEL,
-
-    /** 去设置页配置云端地址。 */
+    /** 去设置页填写量体服务地址。 */
     CONFIGURE_CLOUD,
 
     /** 去设置页配置 AI 助手服务。 */

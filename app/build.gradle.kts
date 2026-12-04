@@ -43,6 +43,8 @@ android {
 
     buildTypes {
         debug {
+            // 本机有发布密钥时调试包也用它签名：可以直接覆盖安装手机上的正式包，不用卸载、不丢数据
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             // 调试包只装到 arm64 真机，排除其他架构的原生库以缩小体积
             ndk {
                 abiFilters += listOf("arm64-v8a")
@@ -74,6 +76,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -125,7 +128,6 @@ dependencies {
     implementation(libs.okhttp.sse)
     implementation(libs.coil.compose)
     implementation(libs.sceneview)
-    implementation(libs.onnxruntime.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

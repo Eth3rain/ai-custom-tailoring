@@ -8,9 +8,9 @@ import org.junit.Test
 class RoutesTest {
 
     @Test
-    fun `the tab page is the root and holds exactly the four bottom tabs`() {
+    fun `the tab page is the root and holds exactly the three bottom tabs`() {
         // 底部导航栏按这个集合切换标签页；量体等详情页不在这里面
-        assertEquals(setOf(Routes.HOME, Routes.RECORDS, Routes.MODELS, Routes.SETTINGS), Routes.topLevel)
+        assertEquals(setOf(Routes.HOME, Routes.RECORDS, Routes.SETTINGS), Routes.topLevel)
         assertFalse(Routes.topLevel.contains(Routes.MAIN))
         assertFalse(Routes.topLevel.contains(Routes.MEASURE))
         assertFalse(Routes.topLevel.contains(Routes.AGENT))

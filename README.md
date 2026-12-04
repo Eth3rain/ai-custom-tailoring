@@ -2,31 +2,29 @@
 
 AI 驱动的量体成衣项目的 Android 客户端。用户上传照片，由 AI 测量身体数据；
 再按参考款式或由 AI 自主设计来制版；最后在按本人身材生成的三维人体上试穿。
-支持本地模型（离线）和云端模型两种推理方式，并内置一个可接入 LLM Agent 的 AI 助手。
+量体和制版全部由云端模型完成，手机上不需要下载模型；另内置一个可接入 LLM Agent 的 AI 助手。
 
 > 后端的模型、云端接口和 Agent 服务都还没有给出。前端已经把全部界面和流程做通，
 > 没有真实模型和接口时用**演示引擎**走流程，界面会明确标出「演示结果」。
-> 接入真实后端时只需要填写地址和模型清单，不需要改界面代码。
+> 接入真实后端时只需要填写服务地址，不需要改界面代码。
 
 ## 功能
 
 | 模块 | 内容 |
 |---|---|
-| 工作台 | 三步流程入口与状态、推理方式切换（本地 / 云端）、最近记录 |
+| 工作台 | 三步流程入口与状态、最近记录 |
 | AI 量体 | 拍摄指引 → 拍照或相册多选 → 辅助信息（性别、身高、体重、年龄）→ 分析进度 → 结果，可逐项微调或删除 |
 | 智能制版 | 「AI 自主设计」（品类、风格、面料、版型、颜色、文字要求）或「参考款式示例」→ 生成 → 规格表、推荐尺码、制版说明、版型预览图 |
 | 三维试穿 | 按身体数据生成的参数化人体，穿着制版得到的服装；正面 / 侧面 / 背面视角，旋转缩放，换色，显示测量标注，截图保存到相册 |
-| 模型 | 本地 / 云端切换，模型下载（断点续传、SHA-256 校验、暂停、删除），推理通路自检 |
 | 记录 | 每次量体与设计保存在本机，可回看、重命名、删除、继续制版或试穿 |
-| 设置 | 主题、默认推理方式、演示模式、云端地址、模型清单地址、AI 助手配置、连接测试 |
-| AI 助手 | 流式对话，按当前状态给出快捷提问；回复可带「操作卡片」，点击后跳转页面或切换推理方式 |
+| 设置 | 主题、演示模式、量体服务地址、AI 助手配置、连接测试 |
+| AI 助手 | 流式对话，按当前状态给出快捷提问；回复可带「操作卡片」，点击后跳转页面或继续上次的记录 |
 
 ## 技术栈
 
 - Kotlin 2.4.21、Jetpack Compose（BOM 2026.11.01，Material 3）、单 Activity + Navigation Compose
 - AGP 9.4.1、Gradle 9.6.1、JDK 17 及以上（Android Studio 自带的 JBR 25 可用）、minSdk 26、compileSdk 37.1
 - 三维：SceneView 4.76.0（Filament 1.81）
-- 本地推理：ONNX Runtime Android 1.32.0
 - 网络：OkHttp 5（REST + SSE 流式）；序列化：kotlinx.serialization
 - 存储：DataStore（设置）+ JSON 文件（记录）；图片加载：Coil 3
 
@@ -37,12 +35,10 @@ AI 驱动的量体成衣项目的 Android 客户端。用户上传照片，由 A
 ```
 app/src/main/java/com/eth3rain/customtailoring/
   domain/        数据模型与三个引擎接口（量体、制版、Agent）
-  engine/        制版规格推算 PatternMath、引擎选择规则 EngineSelector / EngineRouter
-  engine/local/  ONNX 本地引擎、张量工具、通路自检
+  engine/        制版规格推算 PatternMath、引擎路由 EngineRouter
   data/mock/     演示引擎
   data/remote/   云端引擎、连接测试
   data/local/    设置、记录、照片导入
-  modelstore/    模型下载与清单
   agent/         演示助手、OpenAI 兼容网关、操作协议解析
   render3d/      参数化人体、服装外壳、三维场景
   render/        版型预览图绘制
@@ -87,7 +83,7 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew.bat assembleDe
 
 ### 1. 云端接口
 
-在设置页填写「云端服务地址」，前端会请求：
+在设置页填写「量体服务地址」，前端会请求：
 
 | 接口 | 请求 | 响应 |
 |---|---|---|
@@ -97,33 +93,14 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew.bat assembleDe
 字段定义见 `data/remote/CloudApi.kt` 顶部的注释和 `domain/Models.kt`。
 地址末尾带不带 `/v1` 都可以。调试包允许访问 `http://` 地址，正式包只允许 `https://`。
 
-### 2. 本地模型
-
-模型清单是一个 JSON 数组，每个元素的字段见 `domain/ModelInfo.kt`：
-
-```json
-{
-  "id": "body-measure-v1", "task": "MEASUREMENT", "name": "人体测量模型", "version": "1.0",
-  "sizeBytes": 52000000, "downloadUrl": "https://example.com/body-measure-v1.onnx",
-  "sha256": "<模型文件的 sha256>",
-  "format": "ONNX", "input": "IMAGE", "inputWidth": 256, "inputHeight": 384,
-  "mean": [0.485, 0.456, 0.406], "std": [0.229, 0.224, 0.225], "layoutNCHW": true,
-  "bindings": [{"index": 0, "element": 0, "measure": "HEIGHT", "multiplier": 1.0}]
-}
-```
-
-- `task` 取 `MEASUREMENT`、`PATTERN` 或 `SELF_TEST`（只用于通路自检）。
-- `input` 是 `IMAGE`（照片）或 `MEASUREMENTS`（身体数据向量，按 `MeasureId` 顺序，数值除以 100）。
-- `bindings` 描述输出：第 `index` 个输出张量展平后第 `element` 个值，乘 `multiplier` 加 `offset` 得到 `measure` 对应的厘米数。
-- 用户在设置页填写「模型清单地址」后，模型页会拉取清单；留空时使用 `modelstore/BuiltInModels.kt` 里的内置清单。
-  **内置清单里两个模型的下载地址目前是空的**，等后端提供后填进去即可。
+### 2. 服装三维模型
 
 三维试穿的服装模型（GLB）约定：米制单位、y 轴向上、原点在脚底、面朝 +z。后端在制版接口里返回 `garmentModelUrl` 即可使用；没有模型时前端按品类生成一件服装外壳。
 
-### 3. AI 助手
+### 3. AI 助手（应用内，独立配置）
 
 在设置页填写 OpenAI 兼容的服务地址、API Key 和模型名。前端请求 `POST {base}/chat/completions`（`stream: true`），
-每次请求都会在系统提示里附上当前页面、推理方式和最近一条记录的进度。
+每次请求都会在系统提示里附上当前页面和最近一条记录的进度。
 
 如果希望助手的回答能带动应用操作，约定在回复的最末尾附加一个代码块：
 
@@ -133,15 +110,14 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew.bat assembleDe
 ```
 ````
 
-`type` 取 `NAVIGATE`（`target` 为 `home` / `measure` / `records` / `models` / `settings`）、
-`SET_MODE`（`target` 为 `local` 或 `cloud`）或 `CONTINUE_RECORD`（`target` 为记录 id，留空表示最近一条）。
+`type` 取 `NAVIGATE`（`target` 为 `home` / `measure` / `records` / `settings`）
+或 `CONTINUE_RECORD`（`target` 为记录 id，留空表示最近一条）。
 前端会把它们渲染成按钮；带 `"requiresConfirm": true` 的操作会先弹窗确认。协议实现在 `agent/` 目录。
 
 ### 4. 演示模式
 
-设置页的「演示模式」打开时，所选引擎的条件不满足（本地模型未下载、云端地址未配置）会自动改用演示引擎，
-界面标出「演示结果」。关闭后，条件不满足会直接提示并引导去下载模型或配置地址。
-用户选的推理方式不会被悄悄改到另一种（本地 ↔ 云端之间不互相顶替）。
+设置页的「演示模式」打开时，没有填写量体服务地址会自动改用演示引擎，界面标出「演示结果」。
+关闭后，没有地址会直接提示并引导去设置页填写。
 
 ## 测试
 
@@ -149,7 +125,7 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew.bat assembleDe
 ./gradlew.bat testDebugUnitTest
 ```
 
-覆盖人体尺寸经验公式、制版规格与尺码推算、引擎选择规则、Agent 操作协议解析、参数化人体与服装几何、张量展平等。
+覆盖人体尺寸经验公式、制版规格与尺码推算、Agent 操作协议解析、参数化人体与服装几何等。
 
 ## 已知限制
 
@@ -160,5 +136,5 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew.bat assembleDe
   后端返回的 GLB 服装模型的朝向和比例需要实际联调。
 - **正式包**：`assembleRelease` 生成的是已签名的包（需要本机有密钥库），只含 arm64-v8a，32 位手机装不了。
   混淆规则已在真机上验证过：用 `-PminifyDebug` 的混淆版调试包跑完了量体、制版、三维试穿和 AI 助手，
-  签名后的正式包也装机检查过首页、拍摄指引、模型、设置和 AI 助手，但没有在正式包上走需要相册的完整流程。
+  签名后的正式包也装机检查过首页、拍摄指引、设置和 AI 助手，但没有在正式包上走需要相册的完整流程。
 - 界面文案为简体中文硬编码，没有做多语言资源。
