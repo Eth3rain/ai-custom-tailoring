@@ -11,6 +11,8 @@ object Routes {
     const val ME = "me"
 
     // 「我的」下面的页面
+    const val ACCOUNT = "account"
+    const val PROFILE = "profile"
     const val RECORDS = "records"
     const val SETTINGS = "settings"
 

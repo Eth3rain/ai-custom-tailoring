@@ -52,7 +52,9 @@ import com.eth3rain.customtailoring.ui.agent.AgentScreen
 import com.eth3rain.customtailoring.ui.community.CommunityScreen
 import com.eth3rain.customtailoring.ui.components.LocalSnackbarHostState
 import com.eth3rain.customtailoring.ui.home.HomeScreen
+import com.eth3rain.customtailoring.ui.me.AccountScreen
 import com.eth3rain.customtailoring.ui.me.MeScreen
+import com.eth3rain.customtailoring.ui.me.ProfileScreen
 import com.eth3rain.customtailoring.ui.measure.MeasureScreen
 import com.eth3rain.customtailoring.ui.pattern.PatternScreen
 import com.eth3rain.customtailoring.ui.records.RecordDetailScreen
@@ -191,6 +193,19 @@ fun MainScreen() {
                             onTryOn = { navController.navigate(Routes.tryOn(it)) },
                         )
                     }
+                }
+
+                composable(Routes.ACCOUNT) {
+                    Page {
+                        AccountScreen(
+                            onBack = ::back,
+                            onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                        )
+                    }
+                }
+
+                composable(Routes.PROFILE) {
+                    Page { ProfileScreen(onBack = ::back) }
                 }
 
                 composable(Routes.RECORDS) {

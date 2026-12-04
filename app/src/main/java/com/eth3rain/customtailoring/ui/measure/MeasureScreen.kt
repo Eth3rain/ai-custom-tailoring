@@ -77,6 +77,7 @@ import com.eth3rain.customtailoring.domain.MeasurementHints
 import com.eth3rain.customtailoring.domain.Sex
 import com.eth3rain.customtailoring.ui.appViewModel
 import com.eth3rain.customtailoring.ui.components.BackTopBar
+import com.eth3rain.customtailoring.ui.components.BoundNumberField
 import com.eth3rain.customtailoring.ui.components.BottomActions
 import com.eth3rain.customtailoring.ui.components.BusyStep
 import com.eth3rain.customtailoring.ui.components.EngineBadge
@@ -458,14 +459,14 @@ private fun HintsStep(
             }
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                NumberField(
+                BoundNumberField(
                     label = "身高",
                     suffix = "cm",
                     value = hints.heightCm,
                     modifier = Modifier.weight(1f),
                     onValue = { onHints(hints.copy(heightCm = it)) },
                 )
-                NumberField(
+                BoundNumberField(
                     label = "体重",
                     suffix = "kg",
                     value = hints.weightKg,
@@ -474,7 +475,7 @@ private fun HintsStep(
                 )
             }
             Spacer(Modifier.height(12.dp))
-            NumberField(
+            BoundNumberField(
                 label = "年龄",
                 suffix = "岁",
                 value = hints.age?.toDouble(),
@@ -507,33 +508,6 @@ private fun HintsStep(
             }
         }
     }
-}
-
-/** 数值输入框。输入为空或不是数字时回调 null。 */
-@Composable
-private fun NumberField(
-    label: String,
-    suffix: String,
-    value: Double?,
-    onValue: (Double?) -> Unit,
-    modifier: Modifier = Modifier,
-    integerOnly: Boolean = false,
-) {
-    var text by rememberSaveable(value) { mutableStateOf(value?.let { Formats.trim(it) } ?: "") }
-    OutlinedTextField(
-        value = text,
-        onValueChange = { typed ->
-            text = typed
-            val parsed = typed.trim().replace(',', '.').toDoubleOrNull()
-            onValue(if (integerOnly) parsed?.toInt()?.toDouble() else parsed)
-        },
-        modifier = modifier,
-        label = { Text(label) },
-        suffix = { Text(suffix) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        shape = MaterialTheme.shapes.medium,
-    )
 }
 
 // ─────────────────────────────── 第五步：结果 ───────────────────────────────

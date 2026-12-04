@@ -5,15 +5,20 @@ import android.content.Context
 import com.eth3rain.customtailoring.agent.AgentRouter
 import com.eth3rain.customtailoring.agent.DemoAgentGateway
 import com.eth3rain.customtailoring.agent.OpenAiAgentGateway
+import com.eth3rain.customtailoring.data.local.AccountRepository
 import com.eth3rain.customtailoring.data.local.PhotoStore
+import com.eth3rain.customtailoring.data.local.ProfileRepository
 import com.eth3rain.customtailoring.data.local.RecordRepository
 import com.eth3rain.customtailoring.data.local.SettingsRepository
 import com.eth3rain.customtailoring.data.mock.MockMeasurementEngine
+import com.eth3rain.customtailoring.data.mock.DemoAccountApi
 import com.eth3rain.customtailoring.data.mock.MockPatternEngine
+import com.eth3rain.customtailoring.data.remote.AccountApiRouter
 import com.eth3rain.customtailoring.data.remote.CloudApi
 import com.eth3rain.customtailoring.data.remote.CloudMeasurementEngine
 import com.eth3rain.customtailoring.data.remote.CloudPatternEngine
 import com.eth3rain.customtailoring.data.remote.ConnectionTester
+import com.eth3rain.customtailoring.data.remote.HttpAccountApi
 import com.eth3rain.customtailoring.engine.EngineRouter
 import com.eth3rain.customtailoring.render.PatternPreviewRenderer
 import kotlinx.coroutines.flow.first
@@ -41,6 +46,18 @@ class AppContainer(app: Application) {
     val records = RecordRepository(File(app.filesDir, "records"), json)
 
     val photos = PhotoStore(app, File(app.filesDir, "photos"))
+
+    /** 个人资料。 */
+    val profile = ProfileRepository(File(app.filesDir, "profile.json"), json)
+
+    private val accountApi = AccountApiRouter(
+        settings = settings,
+        cloud = HttpAccountApi(http, json) { settings.settings.first().cloudBaseUrl },
+        demo = DemoAccountApi(File(app.filesDir, "demo-accounts.json"), json),
+    )
+
+    /** 账户：默认是本地账户，注册云端账户后保存登录状态。 */
+    val account = AccountRepository(File(app.filesDir, "account.json"), json, accountApi) { accountApi.usesDemo() }
 
     val connectionTester = ConnectionTester(http)
 
