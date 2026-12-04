@@ -11,6 +11,9 @@ object Urls {
         return s.trimEnd('/')
     }
 
+    /** 去掉地址末尾的 /v1：这样填不填 v1，都能拼出 /v1/... 的接口地址。 */
+    fun apiBase(raw: String): String = normalizeBase(raw).removeSuffix("/v1")
+
     /** 拼接路径，保证中间只有一个斜杠。 */
     fun join(base: String, path: String): String = normalizeBase(base) + "/" + path.trimStart('/')
 

@@ -27,7 +27,7 @@ enum class ThemeMode {
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = false,
-    /** 条件不满足时是否回落到演示引擎。 */
+    /** 没有填写服务地址时是否回落到演示实现。 */
     val demoMode: Boolean = true,
     val cloudBaseUrl: String = "",
     val agentBaseUrl: String = "",

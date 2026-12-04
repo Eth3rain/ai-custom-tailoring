@@ -11,21 +11,18 @@ import com.eth3rain.customtailoring.data.local.PhotoStore
 import com.eth3rain.customtailoring.data.local.ProfileRepository
 import com.eth3rain.customtailoring.data.local.RecordRepository
 import com.eth3rain.customtailoring.data.local.SettingsRepository
-import com.eth3rain.customtailoring.data.mock.MockMeasurementEngine
 import com.eth3rain.customtailoring.data.mock.CommunityDemoImages
 import com.eth3rain.customtailoring.data.mock.DemoAccountApi
 import com.eth3rain.customtailoring.data.mock.DemoPhotoReviewer
-import com.eth3rain.customtailoring.data.mock.MockPatternEngine
 import com.eth3rain.customtailoring.data.remote.AccountApiRouter
 import com.eth3rain.customtailoring.data.remote.CloudApi
-import com.eth3rain.customtailoring.data.remote.CloudMeasurementEngine
-import com.eth3rain.customtailoring.data.remote.CloudPatternEngine
 import com.eth3rain.customtailoring.data.remote.ConnectionTester
 import com.eth3rain.customtailoring.data.remote.HttpAccountApi
 import com.eth3rain.customtailoring.data.remote.HttpPhotoReviewer
-import com.eth3rain.customtailoring.engine.EngineRouter
 import com.eth3rain.customtailoring.engine.PhotoReviewRouter
-import com.eth3rain.customtailoring.render.PatternPreviewRenderer
+import com.eth3rain.customtailoring.flow.DemoTailoringGateway
+import com.eth3rain.customtailoring.flow.OpenAiTailoringGateway
+import com.eth3rain.customtailoring.flow.TailoringRouter
 import kotlinx.coroutines.flow.first
 import okhttp3.OkHttpClient
 import java.io.File
@@ -79,40 +76,20 @@ class AppContainer(app: Application) {
 
     val connectionTester = ConnectionTester(http)
 
-    private val previewsDir = File(app.filesDir, "previews")
-
-    private val cloudDownloadsDir = File(app.filesDir, "cloud")
-
     private val cloudApi = CloudApi(http, json)
-
-    private val demoMeasurement = MockMeasurementEngine()
-
-    private val demoPattern = MockPatternEngine(PatternPreviewRenderer(previewsDir))
-
-    private val cloudMeasurement = CloudMeasurementEngine(cloudApi) { settings.settings.first().cloudBaseUrl }
-
-    private val cloudPattern = CloudPatternEngine(
-        cloudApi,
-        { settings.settings.first().cloudBaseUrl },
-        cloudDownloadsDir,
-    )
-
-    /** 量体和制版引擎的选择入口。 */
-    val engines = EngineRouter(
-        settings = settings,
-        dependencies = EngineRouter.Dependencies(
-            cloudMeasurement = cloudMeasurement,
-            cloudPattern = cloudPattern,
-            demoMeasurement = demoMeasurement,
-            demoPattern = demoPattern,
-        ),
-    )
 
     /** 照片合规检查的选择入口：点「下一步」时先过这一道。 */
     val photoReviews = PhotoReviewRouter(
         settings = settings,
         cloud = HttpPhotoReviewer(cloudApi) { settings.settings.first().cloudBaseUrl },
         demo = DemoPhotoReviewer(),
+    )
+
+    /** 量体制版大模型的选择入口：填了量体服务地址就用它，否则演示模式下用演示对话顶上。 */
+    val tailoring = TailoringRouter(
+        settings = settings,
+        cloud = OpenAiTailoringGateway(http, json, settings),
+        demo = DemoTailoringGateway(),
     )
 
     /** 使用向导（接入的大模型）的选择入口。 */

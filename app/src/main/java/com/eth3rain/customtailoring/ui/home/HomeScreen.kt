@@ -48,6 +48,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.eth3rain.customtailoring.di.AppContainer
+import com.eth3rain.customtailoring.domain.FlowStage
 import com.eth3rain.customtailoring.domain.TailoringRecord
 import com.eth3rain.customtailoring.ui.appViewModel
 import com.eth3rain.customtailoring.ui.components.EmptyState
@@ -74,18 +75,17 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
     val snackbar = LocalSnackbarHostState.current
     val scope = rememberCoroutineScope()
 
-    val draft = records.firstOrNull { it.hasMeasurements && !it.hasPattern }
     val latestMeasured = records.firstOrNull { it.hasMeasurements }
-    val latestComplete = records.firstOrNull { it.hasPattern }
-
-    fun openPattern() {
-        latestMeasured?.let { onNavigate(Routes.pattern(it.id)) }
-            ?: scope.launch { snackbar.showSnackbar("请先完成量体") }
+    val latestPattern = records.firstOrNull { it.hasPattern }
+    // 旧记录没有对话状态，那时有制版结果就算试穿过；新记录要真的聊到试穿
+    val latestTriedOn = records.firstOrNull { record ->
+        record.flow?.stage?.let { it >= FlowStage.TRYON } ?: record.hasPattern
     }
+    // 量体、制版、试穿在同一段对话里完成：有没聊完的对话就接着聊，否则从头开始
+    val inProgress = records.firstOrNull { it.flow != null && it.flow.stage != FlowStage.DONE }
 
-    fun openTryOn() {
-        latestComplete?.let { onNavigate(Routes.tryOn(it.id)) }
-            ?: scope.launch { snackbar.showSnackbar("请先完成制版") }
+    fun openConversation() {
+        inProgress?.let { onNavigate(Routes.flow(it.id)) } ?: onNavigate(Routes.measure())
     }
 
     LazyColumn(
@@ -96,9 +96,9 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
 
         item {
             HeroCard(
-                hasDraft = draft != null,
+                hasDraft = inProgress != null,
                 onPrimary = {
-                    if (draft != null) onNavigate(Routes.pattern(draft.id)) else onNavigate(Routes.measure())
+                    if (inProgress != null) onNavigate(Routes.flow(inProgress.id)) else onNavigate(Routes.measure())
                 },
             )
         }
@@ -112,7 +112,7 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
                 StepRow(
                     number = 1,
                     title = "AI 量体",
-                    subtitle = "拍照或选图，测量 11 项身体数据",
+                    subtitle = "拍照或选图，通过检查后进入对话",
                     icon = Icons.Outlined.Straighten,
                     done = latestMeasured != null,
                     onClick = { onNavigate(Routes.measure()) },
@@ -120,18 +120,18 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
                 StepRow(
                     number = 2,
                     title = "智能制版",
-                    subtitle = "参考款式示例，或让 AI 自主设计",
+                    subtitle = "发参考图、自己勾勒，或直接说要求",
                     icon = Icons.Outlined.ContentCut,
-                    done = latestComplete != null,
-                    onClick = ::openPattern,
+                    done = latestPattern != null,
+                    onClick = ::openConversation,
                 )
                 StepRow(
                     number = 3,
                     title = "三维试穿",
-                    subtitle = "在按你的身材生成的人体上试穿",
+                    subtitle = "在对话里试穿，让模型修改衣服",
                     icon = Icons.Outlined.ViewInAr,
-                    done = latestComplete != null,
-                    onClick = ::openTryOn,
+                    done = latestTriedOn != null,
+                    onClick = ::openConversation,
                 )
             }
         }
@@ -224,7 +224,7 @@ private fun HeroCard(
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                if (hasDraft) "量体结果已就绪，继续制版" else "从一张照片开始",
+                if (hasDraft) "对话还没聊完，接着来" else "从一张照片开始",
                 style = MaterialTheme.typography.headlineSmall,
                 color = scheme.onPrimary,
             )
@@ -242,7 +242,7 @@ private fun HeroCard(
                     contentColor = scheme.primary,
                 ),
             ) {
-                Text(if (hasDraft) "继续：智能制版" else "开始量体")
+                Text(if (hasDraft) "继续对话" else "开始量体")
             }
             Spacer(Modifier.height(12.dp))
             Text(

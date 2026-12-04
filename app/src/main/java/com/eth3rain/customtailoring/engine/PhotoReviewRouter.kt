@@ -5,7 +5,7 @@ import com.eth3rain.customtailoring.domain.EngineAction
 import com.eth3rain.customtailoring.domain.PhotoReviewer
 import kotlinx.coroutines.flow.first
 
-/** 照片检查的路由：和量体引擎一样，先看量体服务地址填没填，再看演示模式开没开。 */
+/** 照片检查的路由：和量体制版的对话一样，先看量体服务地址填没填，再看演示模式开没开。 */
 class PhotoReviewRouter(
     private val settings: SettingsRepository,
     private val cloud: PhotoReviewer,

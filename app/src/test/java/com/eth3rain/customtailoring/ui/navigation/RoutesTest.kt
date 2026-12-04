@@ -60,11 +60,10 @@ class RoutesTest {
 
     @Test
     fun `detail routes put the record id in the path`() {
-        listOf(Routes.PATTERN, Routes.TRY_ON, Routes.RECORD_DETAIL).forEach { pattern ->
+        listOf(Routes.FLOW, Routes.RECORD_DETAIL).forEach { pattern ->
             assertTrue("$pattern 应带 recordId 参数", pattern.contains("/{recordId}"))
         }
-        assertEquals("pattern/r1", Routes.pattern("r1"))
-        assertEquals("tryon/r1", Routes.tryOn("r1"))
+        assertEquals("flow/r1", Routes.flow("r1"))
         assertEquals("record/r1", Routes.recordDetail("r1"))
     }
 

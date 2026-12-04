@@ -17,8 +17,7 @@ object Routes {
     const val SETTINGS = "settings"
 
     const val MEASURE = "measure?recordId={recordId}"
-    const val PATTERN = "pattern/{recordId}"
-    const val TRY_ON = "tryon/{recordId}"
+    const val FLOW = "flow/{recordId}"
     const val RECORD_DETAIL = "record/{recordId}"
     const val AGENT = "agent"
     const val MY_POSTS = "my_posts"
@@ -44,9 +43,7 @@ object Routes {
     fun measure(recordId: String? = null): String =
         if (recordId == null) "measure" else "measure?recordId=$recordId"
 
-    fun pattern(recordId: String): String = "pattern/$recordId"
-
-    fun tryOn(recordId: String): String = "tryon/$recordId"
+    fun flow(recordId: String): String = "flow/$recordId"
 
     fun recordDetail(recordId: String): String = "record/$recordId"
 

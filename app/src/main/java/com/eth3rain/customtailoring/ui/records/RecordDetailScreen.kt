@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.eth3rain.customtailoring.di.AppContainer
 import com.eth3rain.customtailoring.domain.MeasurementHints
+import com.eth3rain.customtailoring.domain.FlowStage
 import com.eth3rain.customtailoring.domain.Sex
 import com.eth3rain.customtailoring.domain.TailoringRecord
 import com.eth3rain.customtailoring.ui.appViewModel
@@ -106,8 +107,7 @@ fun RecordDetailScreen(
     recordId: String,
     onBack: () -> Unit,
     onMeasure: (String) -> Unit,
-    onPattern: (String) -> Unit,
-    onTryOn: (String) -> Unit,
+    onFlow: (String) -> Unit,
 ) {
     val vm: RecordDetailViewModel = appViewModel(key = recordId) { RecordDetailViewModel(it, recordId) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -158,8 +158,7 @@ fun RecordDetailScreen(
             RecordBottomBar(
                 record = record,
                 onMeasure = { onMeasure(record.id) },
-                onPattern = { onPattern(record.id) },
-                onTryOn = { onTryOn(record.id) },
+                onFlow = { onFlow(record.id) },
             )
         }
     }
@@ -277,8 +276,7 @@ private fun HintChips(hints: MeasurementHints) {
 private fun RecordBottomBar(
     record: TailoringRecord,
     onMeasure: () -> Unit,
-    onPattern: () -> Unit,
-    onTryOn: () -> Unit,
+    onFlow: () -> Unit,
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -291,25 +289,24 @@ private fun RecordBottomBar(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // 量体、制版、试穿都在对话里完成；开始过的对话可以直接接着聊
+            val conversation = record.flow
             Button(
-                onClick = when {
-                    record.hasPattern -> onTryOn
-                    record.hasMeasurements -> onPattern
-                    else -> onMeasure
-                },
+                onClick = if (conversation != null) onFlow else onMeasure,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
                     when {
-                        record.hasPattern -> "去三维试穿"
-                        record.hasMeasurements -> "下一步：智能制版"
+                        conversation?.stage == FlowStage.DONE -> "查看对话记录"
+                        conversation != null -> "继续对话（${conversation.stage.label}）"
+                        record.photoPaths.isNotEmpty() -> "继续：检查照片并开始对话"
                         else -> "开始量体"
                     },
                 )
             }
-            if (record.hasMeasurements) {
+            if (conversation != null) {
                 OutlinedButton(onClick = onMeasure, modifier = Modifier.fillMaxWidth()) {
-                    Text("重新量体")
+                    Text("重新选照片")
                 }
             }
         }

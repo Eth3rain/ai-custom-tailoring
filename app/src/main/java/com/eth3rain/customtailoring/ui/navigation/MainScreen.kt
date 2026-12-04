@@ -62,11 +62,10 @@ import com.eth3rain.customtailoring.ui.me.AccountScreen
 import com.eth3rain.customtailoring.ui.me.MeScreen
 import com.eth3rain.customtailoring.ui.me.ProfileScreen
 import com.eth3rain.customtailoring.ui.measure.MeasureScreen
-import com.eth3rain.customtailoring.ui.pattern.PatternScreen
 import com.eth3rain.customtailoring.ui.records.RecordDetailScreen
 import com.eth3rain.customtailoring.ui.records.RecordsScreen
 import com.eth3rain.customtailoring.ui.settings.SettingsScreen
-import com.eth3rain.customtailoring.ui.tryon.TryOnScreen
+import com.eth3rain.customtailoring.ui.flow.FlowScreen
 
 private class TopLevelDestination(
     val route: String,
@@ -151,39 +150,15 @@ fun MainScreen() {
                         MeasureScreen(
                             recordId = entry.arguments?.getString("recordId"),
                             onBack = ::back,
+                            // 照片通过检查后，后面的事都在对话里完成
                             onDone = { recordId ->
-                                navController.navigate(Routes.pattern(recordId)) {
+                                navController.navigate(Routes.flow(recordId)) {
                                     popUpTo(Routes.MAIN)
                                 }
                             },
                             onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         )
                     }
-                }
-
-                composable(
-                    route = Routes.PATTERN,
-                    arguments = listOf(navArgument("recordId") { type = NavType.StringType }),
-                ) { entry ->
-                    Page {
-                        PatternScreen(
-                            recordId = entry.arguments?.getString("recordId").orEmpty(),
-                            onBack = ::back,
-                            onTryOn = { navController.navigate(Routes.tryOn(it)) },
-                            onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                        )
-                    }
-                }
-
-                composable(
-                    route = Routes.TRY_ON,
-                    arguments = listOf(navArgument("recordId") { type = NavType.StringType }),
-                ) { entry ->
-                    TryOnScreen(
-                        recordId = entry.arguments?.getString("recordId").orEmpty(),
-                        onBack = ::back,
-                        onGoPattern = { navController.navigate(Routes.pattern(it)) },
-                    )
                 }
 
                 composable(
@@ -208,6 +183,19 @@ fun MainScreen() {
                             onBack = ::back,
                             onEdit = { navController.navigate(Routes.compose(it)) },
                             onCompose = { navController.navigate(Routes.compose()) },
+                        )
+                    }
+                }
+
+                composable(
+                    route = Routes.FLOW,
+                    arguments = listOf(navArgument("recordId") { type = NavType.StringType }),
+                ) { entry ->
+                    Page {
+                        FlowScreen(
+                            recordId = entry.arguments?.getString("recordId").orEmpty(),
+                            onBack = ::back,
+                            onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         )
                     }
                 }
@@ -266,8 +254,7 @@ fun MainScreen() {
                             recordId = entry.arguments?.getString("recordId").orEmpty(),
                             onBack = ::back,
                             onMeasure = { navController.navigate(Routes.measure(it)) },
-                            onPattern = { navController.navigate(Routes.pattern(it)) },
-                            onTryOn = { navController.navigate(Routes.tryOn(it)) },
+                            onFlow = { navController.navigate(Routes.flow(it)) },
                         )
                     }
                 }

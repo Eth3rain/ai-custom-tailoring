@@ -12,8 +12,7 @@ import kotlin.math.round
 import kotlin.math.roundToInt
 
 /**
- * 成衣规格的推算。演示引擎用它生成规格表；
- * 云端只返回版型图时，也用它补出规格表。
+ * 成衣规格的推算。演示对话用它生成规格表。
  */
 object PatternMath {
 

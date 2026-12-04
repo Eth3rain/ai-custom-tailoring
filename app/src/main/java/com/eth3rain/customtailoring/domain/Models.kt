@@ -111,11 +111,12 @@ enum class Fabric(val label: String, val drape: Double, val weight: Double) {
 
 @Serializable
 enum class PatternSource(val label: String) {
+    /** 旧版本的做法，现在不再提供，只为读出以前存的记录而保留。 */
     AI_DESIGN("AI 自主设计"),
     REFERENCE("参考款式示例"),
 }
 
-/** 用户对一件衣服的描述，是制版引擎的输入。 */
+/** 一件衣服的品类、风格、面料等，是制版的输入。 */
 @Serializable
 data class PatternSpec(
     val source: PatternSource = PatternSource.AI_DESIGN,
@@ -141,29 +142,20 @@ data class PatternResult(
     val sizeSpec: List<SizeSpecItem> = emptyList(),
     val suggestedSize: String = "",
     val notes: List<String> = emptyList(),
-    /** 版型预览图路径（引擎输出或本地生成）。 */
+    /** 旧版本的版型预览图路径，只为读出以前存的记录而保留。 */
     val previewImagePath: String? = null,
     /** 服装三维模型（GLB）路径，后端提供时才有。 */
     val garmentModelPath: String? = null,
-    val engine: EngineKind = EngineKind.DEMO,
-    val durationMs: Long = 0,
 )
 
-/** 实际执行推理的引擎。量体服务不可用时，演示模式下会回落到演示引擎。 */
+/** 结果是谁算出来的：云端的大模型，还是没有接服务时的演示实现。 */
 @Serializable
 enum class EngineKind(val label: String) {
     CLOUD("云端"),
     DEMO("演示"),
 }
 
-/** 引擎执行的阶段进度。fraction 取 0~1，-1 表示不确定。 */
-data class StageProgress(
-    val stage: String,
-    val fraction: Float = -1f,
-    val detail: String? = null,
-)
-
-/** 一次完整或进行中的「量体 → 制版」会话。 */
+/** 一次量体制版的会话：照片、对话里得出的量体和制版结果。 */
 @Serializable
 data class TailoringRecord(
     val id: String,
@@ -174,6 +166,8 @@ data class TailoringRecord(
     val hints: MeasurementHints = MeasurementHints(),
     val measurements: BodyMeasurements? = null,
     val pattern: PatternResult? = null,
+    /** 对话流程的状态。旧记录和只拍了照片的记录没有这一项。 */
+    val flow: FlowState? = null,
 ) {
     val hasMeasurements: Boolean get() = measurements?.isEmpty == false
     val hasPattern: Boolean get() = pattern != null

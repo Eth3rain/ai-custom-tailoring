@@ -33,6 +33,17 @@ class UrlsTest {
     }
 
     @Test
+    fun `apiBase drops a trailing v1 so every endpoint can add its own`() {
+        assertEquals("https://api.example.com", Urls.apiBase("https://api.example.com/v1/"))
+        assertEquals("https://api.example.com", Urls.apiBase("https://api.example.com"))
+        assertEquals("https://api.example.com/v2", Urls.apiBase("https://api.example.com/v2"))
+        assertEquals(
+            "https://api.example.com/v1/chat/completions",
+            Urls.join(Urls.apiBase("https://api.example.com/v1"), "v1/chat/completions"),
+        )
+    }
+
+    @Test
     fun `isValidHttpUrl rejects junk`() {
         assertTrue(Urls.isValidHttpUrl("https://api.example.com"))
         assertTrue(Urls.isValidHttpUrl("api.example.com"))

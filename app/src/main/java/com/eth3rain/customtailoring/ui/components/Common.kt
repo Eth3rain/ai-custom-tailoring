@@ -21,7 +21,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -40,7 +39,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eth3rain.customtailoring.domain.EngineKind
-import com.eth3rain.customtailoring.domain.StageProgress
 
 /** 全局提示条，由 MainScreen 提供。 */
 val LocalSnackbarHostState = staticCompositionLocalOf<SnackbarHostState> {
@@ -101,7 +99,7 @@ fun InfoChip(
     }
 }
 
-/** 标明本次结果由哪个引擎算出。 */
+/** 标明本次结果由云端服务还是演示实现给出。 */
 @Composable
 fun EngineBadge(kind: EngineKind, modifier: Modifier = Modifier) {
     val (icon, container, content) = when (kind) {
@@ -219,36 +217,6 @@ fun ErrorNotice(
             if (actionLabel != null && onAction != null) {
                 TextButton(onClick = onAction) { Text(actionLabel) }
             }
-        }
-    }
-}
-
-/** 引擎执行进度：进度条加阶段说明。fraction 小于 0 时显示不确定进度。 */
-@Composable
-fun StageProgressPanel(progress: StageProgress?, modifier: Modifier = Modifier) {
-    val fraction = progress?.fraction ?: -1f
-    Column(modifier.fillMaxWidth()) {
-        if (fraction < 0f) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        } else {
-            LinearProgressIndicator(
-                progress = { fraction.coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = progress?.stage ?: "准备中",
-            style = MaterialTheme.typography.titleSmall,
-        )
-        val detail = progress?.detail
-        if (!detail.isNullOrBlank()) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

@@ -4,6 +4,7 @@ import com.eth3rain.customtailoring.domain.PhotoReview
 import com.eth3rain.customtailoring.domain.PhotoReviewException
 import com.eth3rain.customtailoring.domain.PhotoReviewer
 import com.eth3rain.customtailoring.domain.PhotoVerdict
+import com.eth3rain.customtailoring.util.Urls
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -37,7 +38,7 @@ class HttpPhotoReviewer(
         val text = try {
             api.execute(
                 Request.Builder()
-                    .url(apiBase(baseUrl()) + "/v1/photos/review")
+                    .url(Urls.join(Urls.apiBase(baseUrl()), "v1/photos/review"))
                     .post(body.build())
                     .build(),
             )

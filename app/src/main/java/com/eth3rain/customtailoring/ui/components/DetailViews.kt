@@ -137,13 +137,12 @@ fun MeasurementCard(measurements: BodyMeasurements, modifier: Modifier = Modifie
     }
 }
 
-/** 制版结果摘要：引擎、款式、推荐尺码、规格表。页面上已经显示过引擎时把 [showEngine] 关掉。 */
+/** 制版结果摘要：款式、推荐尺码、规格表。 */
 @Composable
 fun PatternOverviewCard(
     pattern: PatternResult,
     modifier: Modifier = Modifier,
     showSpecTable: Boolean = true,
-    showEngine: Boolean = true,
 ) {
     val spec = pattern.spec
     Card(
@@ -152,18 +151,6 @@ fun PatternOverviewCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(16.dp)) {
-            if (showEngine) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    EngineBadge(pattern.engine)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "耗时 ${Formats.duration(pattern.durationMs)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier

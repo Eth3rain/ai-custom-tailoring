@@ -15,11 +15,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.eth3rain.customtailoring.domain.FlowStage
 import com.eth3rain.customtailoring.domain.TailoringRecord
 import com.eth3rain.customtailoring.util.Formats
 
 /** 记录的进度文字。 */
 fun TailoringRecord.statusLabel(): String = when {
+    flow?.stage == FlowStage.DONE -> "已完成"
+    flow != null -> "对话到「${flow.stage.label}」"
     hasPattern -> "已制版"
     hasMeasurements -> "已量体"
     else -> "待量体"
