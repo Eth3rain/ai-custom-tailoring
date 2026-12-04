@@ -1,8 +1,6 @@
 package com.eth3rain.customtailoring.ui.me
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,11 +13,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccountBox
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.material3.Icon
@@ -31,37 +29,44 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
 import com.eth3rain.customtailoring.di.AppContainer
 import com.eth3rain.customtailoring.domain.AccountState
+import com.eth3rain.customtailoring.domain.CommunityUser
+import com.eth3rain.customtailoring.domain.Post
 import com.eth3rain.customtailoring.domain.UserProfile
 import com.eth3rain.customtailoring.ui.appViewModel
+import com.eth3rain.customtailoring.ui.components.Avatar
 import com.eth3rain.customtailoring.ui.components.Entry
 import com.eth3rain.customtailoring.ui.components.EntryGroup
 import com.eth3rain.customtailoring.ui.components.InfoChip
 import com.eth3rain.customtailoring.ui.navigation.Routes
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.io.File
 
 class MeViewModel(container: AppContainer) : ViewModel() {
     val records = container.records.records
     val profile: StateFlow<UserProfile> = container.profile.profile
     val account: StateFlow<AccountState> = container.account.state
 
+    /** 本人发布过的动态。 */
+    val myPosts: StateFlow<List<Post>> = container.community.posts
+        .map { list -> list.filter { it.authorId == CommunityUser.ME } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     init {
         viewModelScope.launch {
             container.records.ensureLoaded()
             container.profile.ensureLoaded()
             container.account.ensureLoaded()
+            container.community.ensureLoaded()
         }
     }
 }
@@ -73,6 +78,7 @@ fun MeScreen(onOpen: (String) -> Unit) {
     val records by vm.records.collectAsStateWithLifecycle()
     val profile by vm.profile.collectAsStateWithLifecycle()
     val account by vm.account.collectAsStateWithLifecycle()
+    val myPosts by vm.myPosts.collectAsStateWithLifecycle()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -97,6 +103,12 @@ fun MeScreen(onOpen: (String) -> Unit) {
                             title = "个人资料",
                             subtitle = profile.summary(),
                             onClick = { onOpen(Routes.PROFILE) },
+                        ),
+                        Entry(
+                            icon = Icons.Outlined.Edit,
+                            title = "我的动态",
+                            subtitle = if (myPosts.isEmpty()) "还没有发布过动态" else "共 ${myPosts.size} 条",
+                            onClick = { onOpen(Routes.MY_POSTS) },
                         ),
                         Entry(
                             icon = Icons.Outlined.Straighten,
@@ -173,32 +185,6 @@ private fun AccountHeader(
                 Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                 contentDescription = "账户",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-/** 头像：设置过就用图片，否则显示昵称的第一个字。 */
-@Composable
-private fun Avatar(avatarPath: String?, nickname: String, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primaryContainer),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (avatarPath != null) {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(File(avatarPath)).build(),
-                contentDescription = "头像",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        } else {
-            Text(
-                nickname.take(1),
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
         }
     }

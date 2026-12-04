@@ -21,6 +21,8 @@ object Routes {
     const val TRY_ON = "tryon/{recordId}"
     const val RECORD_DETAIL = "record/{recordId}"
     const val AGENT = "agent"
+    const val MY_POSTS = "my_posts"
+    const val COMPOSE = "compose?postId={postId}"
 
     /** 底部标签页的路由。 */
     val topLevel = setOf(HOME, COMMUNITY, ME)
@@ -40,4 +42,7 @@ object Routes {
     fun tryOn(recordId: String): String = "tryon/$recordId"
 
     fun recordDetail(recordId: String): String = "record/$recordId"
+
+    fun compose(postId: String? = null): String =
+        if (postId == null) "compose" else "compose?postId=$postId"
 }

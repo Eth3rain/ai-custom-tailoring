@@ -6,11 +6,13 @@ import com.eth3rain.customtailoring.agent.AgentRouter
 import com.eth3rain.customtailoring.agent.DemoAgentGateway
 import com.eth3rain.customtailoring.agent.OpenAiAgentGateway
 import com.eth3rain.customtailoring.data.local.AccountRepository
+import com.eth3rain.customtailoring.data.local.LocalCommunityRepository
 import com.eth3rain.customtailoring.data.local.PhotoStore
 import com.eth3rain.customtailoring.data.local.ProfileRepository
 import com.eth3rain.customtailoring.data.local.RecordRepository
 import com.eth3rain.customtailoring.data.local.SettingsRepository
 import com.eth3rain.customtailoring.data.mock.MockMeasurementEngine
+import com.eth3rain.customtailoring.data.mock.CommunityDemoImages
 import com.eth3rain.customtailoring.data.mock.DemoAccountApi
 import com.eth3rain.customtailoring.data.mock.MockPatternEngine
 import com.eth3rain.customtailoring.data.remote.AccountApiRouter
@@ -54,6 +56,19 @@ class AppContainer(app: Application) {
         settings = settings,
         cloud = HttpAccountApi(http, json) { settings.settings.first().cloudBaseUrl },
         demo = DemoAccountApi(File(app.filesDir, "demo-accounts.json"), json),
+    )
+
+    private val communityDir = File(app.filesDir, "community")
+
+    /** 社区动态的配图单独存放，不和量体记录的照片混在一起。 */
+    val postPhotos = PhotoStore(app, communityDir)
+
+    /** 社区数据。后端接口给出之前只有本机实现。 */
+    val community = LocalCommunityRepository(
+        communityFile = File(communityDir, "community.json"),
+        json = json,
+        deleteImage = postPhotos::delete,
+        demoImages = { CommunityDemoImages.generate(File(communityDir, "demo")) },
     )
 
     /** 账户：默认是本地账户，注册云端账户后保存登录状态。 */

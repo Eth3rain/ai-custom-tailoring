@@ -50,6 +50,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.eth3rain.customtailoring.ui.agent.AgentScreen
 import com.eth3rain.customtailoring.ui.community.CommunityScreen
+import com.eth3rain.customtailoring.ui.community.ComposeScreen
+import com.eth3rain.customtailoring.ui.community.MyPostsScreen
 import com.eth3rain.customtailoring.ui.components.LocalSnackbarHostState
 import com.eth3rain.customtailoring.ui.home.HomeScreen
 import com.eth3rain.customtailoring.ui.me.AccountScreen
@@ -178,6 +180,32 @@ fun MainScreen() {
                         onBack = ::back,
                         onGoPattern = { navController.navigate(Routes.pattern(it)) },
                     )
+                }
+
+                composable(
+                    route = Routes.COMPOSE,
+                    arguments = listOf(navArgument("postId") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }),
+                ) { entry ->
+                    Page {
+                        ComposeScreen(
+                            postId = entry.arguments?.getString("postId"),
+                            onClose = ::back,
+                        )
+                    }
+                }
+
+                composable(Routes.MY_POSTS) {
+                    Page {
+                        MyPostsScreen(
+                            onBack = ::back,
+                            onEdit = { navController.navigate(Routes.compose(it)) },
+                            onCompose = { navController.navigate(Routes.compose()) },
+                        )
+                    }
                 }
 
                 composable(
@@ -330,7 +358,7 @@ private fun MainTabsScreen(
                 HomeScreen(onNavigate = onOpenDetail)
             }
             composable(Routes.COMMUNITY) {
-                CommunityScreen()
+                CommunityScreen(onOpen = onOpenDetail)
             }
             composable(Routes.ME) {
                 MeScreen(onOpen = onOpenDetail)

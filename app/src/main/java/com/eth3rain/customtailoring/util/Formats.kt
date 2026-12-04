@@ -1,6 +1,8 @@
 package com.eth3rain.customtailoring.util
 
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 
@@ -42,6 +44,28 @@ object Formats {
             unit++
         }
         return String.format(Locale.US, "%.1f %s", value, units[unit])
+    }
+
+    private const val MINUTE = 60_000L
+    private const val HOUR = 3_600_000L
+
+    /** 社区里的相对时间：刚刚、几分钟前、几小时前、昨天 HH:mm，更早的只给日期。 */
+    fun relativeTime(epochMs: Long, now: Long = System.currentTimeMillis()): String {
+        val diff = now - epochMs
+        if (diff < MINUTE) return "刚刚"
+        // 先按日历比，再看差了多久：昨晚 11 点离现在 21 小时，也应该说「昨天」
+        val zone = ZoneId.systemDefault()
+        val day = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        return when (day) {
+            today -> if (diff < HOUR) "${diff / MINUTE} 分钟前" else "${diff / HOUR} 小时前"
+            today.minusDays(1) -> "昨天 " + SimpleDateFormat("HH:mm", Locale.CHINA).format(Date(epochMs))
+            else -> if (day.year == today.year) {
+                date(epochMs)
+            } else {
+                SimpleDateFormat("yyyy年M月d日", Locale.CHINA).format(Date(epochMs))
+            }
+        }
     }
 
     fun duration(ms: Long): String = when {
