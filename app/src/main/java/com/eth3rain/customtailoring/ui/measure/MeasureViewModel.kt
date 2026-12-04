@@ -16,9 +16,12 @@ import com.eth3rain.customtailoring.domain.MAX_MEASURE_PHOTOS
 import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.domain.MeasurementEngine
 import com.eth3rain.customtailoring.domain.MeasurementHints
+import com.eth3rain.customtailoring.domain.PhotoReviewException
+import com.eth3rain.customtailoring.domain.PhotoReviewer
 import com.eth3rain.customtailoring.domain.PhotoDeduper
 import com.eth3rain.customtailoring.domain.StageProgress
 import com.eth3rain.customtailoring.engine.EngineRouter
+import com.eth3rain.customtailoring.engine.PhotoReviewRouter
 import com.eth3rain.customtailoring.ui.components.EngineExpectation
 import com.eth3rain.customtailoring.util.FileHashes
 import kotlinx.coroutines.CancellationException
@@ -67,6 +70,16 @@ data class MeasureUiState(
 
     /** 正在导入照片。 */
     val importing: Boolean = false,
+
+    /** 正在检查照片是否合格。 */
+    val reviewing: Boolean = false,
+
+    /** 检查不通过的照片：路径 → 原因。 */
+    val photoProblems: Map<String, String> = emptyMap(),
+
+    /** 照片检查没能完成的原因，例如服务没有响应。 */
+    val reviewError: String? = null,
+    val reviewErrorAction: EngineAction? = null,
 )
 
 class MeasureViewModel(
@@ -176,7 +189,7 @@ class MeasureViewModel(
     }
 
     fun removePhoto(path: String) {
-        _state.update { it.copy(photoPaths = it.photoPaths - path) }
+        _state.update { it.copy(photoPaths = it.photoPaths - path, photoProblems = it.photoProblems - path) }
         container.photos.delete(path)
         viewModelScope.launch { persistDraft() }
     }
@@ -188,6 +201,55 @@ class MeasureViewModel(
 
     fun goTo(step: MeasureStep) {
         _state.update { it.copy(step = step, error = null) }
+    }
+
+    /** 点「下一步」：先把照片交给合规检查，通过了才进入下一步；不通过留在本页并标出有问题的照片。 */
+    fun next() {
+        val current = _state.value
+        if (current.reviewing || current.photoPaths.isEmpty()) return
+        _state.value = current.copy(
+            reviewing = true,
+            photoProblems = emptyMap(),
+            reviewError = null,
+            reviewErrorAction = null,
+        )
+        viewModelScope.launch {
+            when (val resolved = container.photoReviews.resolve()) {
+                is PhotoReviewRouter.Resolved.Unavailable -> _state.update {
+                    it.copy(
+                        reviewing = false,
+                        reviewError = "${resolved.reason}，暂时不能检查照片",
+                        reviewErrorAction = resolved.action,
+                    )
+                }
+                is PhotoReviewRouter.Resolved.Ready -> review(resolved.reviewer)
+                is PhotoReviewRouter.Resolved.DemoFallback -> review(resolved.reviewer)
+            }
+        }
+    }
+
+    private suspend fun review(reviewer: PhotoReviewer) {
+        try {
+            val result = reviewer.review(_state.value.photoPaths)
+            _state.update { it.copy(reviewing = false) }
+            if (result.passed) {
+                prepareHintsStep()
+            } else {
+                _state.update {
+                    it.copy(
+                        photoProblems = result.failures
+                            .mapNotNull { failure -> failure.reason?.let { failure.path to it } }
+                            .toMap(),
+                    )
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: PhotoReviewException) {
+            _state.update { it.copy(reviewing = false, reviewError = e.message ?: "照片检查没有完成，请稍后重试") }
+        } catch (e: Exception) {
+            _state.update { it.copy(reviewing = false, reviewError = "照片检查没有完成：${e.message ?: "请稍后重试"}") }
+        }
     }
 
     /** 进入确认页时预估这次会用到的引擎。 */

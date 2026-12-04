@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -177,7 +178,8 @@ fun MeasureScreen(
                     onTakePhoto = ::takePhoto,
                     onPickPhotos = ::pickPhotos,
                     onRemove = vm::removePhoto,
-                    onNext = vm::prepareHintsStep,
+                    onNext = vm::next,
+                    onFixAction = ::fix,
                 )
                 MeasureStep.HINTS -> HintsStep(
                     state = state,
@@ -249,6 +251,7 @@ private fun CaptureStep(
     onPickPhotos: () -> Unit,
     onRemove: (String) -> Unit,
     onNext: () -> Unit,
+    onFixAction: (EngineAction?) -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         Column(
@@ -284,7 +287,7 @@ private fun CaptureStep(
             )
             Spacer(Modifier.height(16.dp))
 
-            val canAdd = !state.importing && state.photoPaths.size < MAX_PHOTOS
+            val canAdd = !state.importing && !state.reviewing && state.photoPaths.size < MAX_PHOTOS
             if (state.photoPaths.isEmpty()) {
                 // 还没有照片时把两个入口放大，选完照片后缩成一行，把位置让给缩略图
                 Button(
@@ -309,7 +312,7 @@ private fun CaptureStep(
             } else {
                 Text("已选 ${state.photoPaths.size} 张", style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(10.dp))
-                PhotoGrid(state.photoPaths, onRemove = onRemove)
+                PhotoGrid(state.photoPaths, onRemove = onRemove, problems = state.photoProblems)
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onTakePhoto, enabled = canAdd, modifier = Modifier.weight(1f)) {
@@ -344,9 +347,29 @@ private fun CaptureStep(
         }
 
         BottomActions {
+            // 检查照片、检查没完成、检查不通过，这三种情况都在按钮上方说明
+            val problemCount = state.photoPaths.count { it in state.photoProblems }
+            when {
+                state.reviewing -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("正在检查照片是不是合格的全身照…", style = MaterialTheme.typography.bodyMedium)
+                }
+
+                state.reviewError != null -> ErrorNotice(
+                    text = state.reviewError,
+                    actionLabel = state.reviewErrorAction?.let(::actionLabel),
+                    onAction = { onFixAction(state.reviewErrorAction) },
+                )
+
+                problemCount > 0 -> ErrorNotice(
+                    text = "有 $problemCount 张照片不符合拍摄要求，暂时不能进入下一步。请按照片下的提示替换或移除。",
+                )
+            }
+            Spacer(Modifier.height(12.dp))
             Button(
                 onClick = onNext,
-                enabled = state.photoPaths.isNotEmpty() && !state.importing,
+                enabled = state.photoPaths.isNotEmpty() && !state.importing && !state.reviewing,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) { Text("下一步") }
         }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -126,24 +128,49 @@ fun BottomActions(content: @Composable () -> Unit) {
     }
 }
 
-/** 每行三张的方格照片；[onRemove] 为 null 时不显示删除按钮。 */
+/**
+ * 每行三张的方格照片；[onRemove] 为 null 时不显示删除按钮。
+ * [problems] 是检查不通过的照片（路径 → 原因）：缩略图加红框，下面按张列出原因。
+ */
 @Composable
 fun PhotoGrid(
     paths: List<String>,
     modifier: Modifier = Modifier,
     onRemove: ((String) -> Unit)? = null,
+    problems: Map<String, String> = emptyMap(),
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         paths.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { path ->
+                    val problem = path in problems
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .aspectRatio(1f)
                             .clip(MaterialTheme.shapes.medium)
+                            .let {
+                                if (problem) {
+                                    it.border(2.dp, MaterialTheme.colorScheme.error, MaterialTheme.shapes.medium)
+                                } else {
+                                    it
+                                }
+                            }
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                     ) {
+                        if (problem) {
+                            Icon(
+                                Icons.Outlined.ErrorOutline,
+                                contentDescription = "不符合要求",
+                                tint = Color.White,
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(6.dp)
+                                    .size(20.dp)
+                                    .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+                                    .padding(2.dp),
+                            )
+                        }
                         AsyncImage(
                             model = ImageRequest.Builder(LocalContext.current).data(File(path)).build(),
                             contentDescription = "已选照片",
@@ -170,6 +197,15 @@ fun PhotoGrid(
                     }
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        paths.forEachIndexed { index, path ->
+            problems[path]?.let { reason ->
+                Text(
+                    "第 ${index + 1} 张：$reason",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
     }

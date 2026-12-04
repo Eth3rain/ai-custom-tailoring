@@ -14,6 +14,7 @@ import com.eth3rain.customtailoring.data.local.SettingsRepository
 import com.eth3rain.customtailoring.data.mock.MockMeasurementEngine
 import com.eth3rain.customtailoring.data.mock.CommunityDemoImages
 import com.eth3rain.customtailoring.data.mock.DemoAccountApi
+import com.eth3rain.customtailoring.data.mock.DemoPhotoReviewer
 import com.eth3rain.customtailoring.data.mock.MockPatternEngine
 import com.eth3rain.customtailoring.data.remote.AccountApiRouter
 import com.eth3rain.customtailoring.data.remote.CloudApi
@@ -21,7 +22,9 @@ import com.eth3rain.customtailoring.data.remote.CloudMeasurementEngine
 import com.eth3rain.customtailoring.data.remote.CloudPatternEngine
 import com.eth3rain.customtailoring.data.remote.ConnectionTester
 import com.eth3rain.customtailoring.data.remote.HttpAccountApi
+import com.eth3rain.customtailoring.data.remote.HttpPhotoReviewer
 import com.eth3rain.customtailoring.engine.EngineRouter
+import com.eth3rain.customtailoring.engine.PhotoReviewRouter
 import com.eth3rain.customtailoring.render.PatternPreviewRenderer
 import kotlinx.coroutines.flow.first
 import okhttp3.OkHttpClient
@@ -103,6 +106,13 @@ class AppContainer(app: Application) {
             demoMeasurement = demoMeasurement,
             demoPattern = demoPattern,
         ),
+    )
+
+    /** 照片合规检查的选择入口：点「下一步」时先过这一道。 */
+    val photoReviews = PhotoReviewRouter(
+        settings = settings,
+        cloud = HttpPhotoReviewer(cloudApi) { settings.settings.first().cloudBaseUrl },
+        demo = DemoPhotoReviewer(),
     )
 
     /** 使用向导（接入的大模型）的选择入口。 */
