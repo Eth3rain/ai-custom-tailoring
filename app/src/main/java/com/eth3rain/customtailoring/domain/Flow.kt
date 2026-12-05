@@ -103,7 +103,10 @@ data class GarmentDesign(
         }
 }
 
-/** 对话里得出的制版数据。 */
+/**
+ * 对话里得出的制版数据。规格表里没有的行按量体数据推算（[com.eth3rain.customtailoring.engine.GarmentMeasures]），
+ * [design] 里是用户在对话里调过的设计参数，展开图和三维试穿都按它们画。
+ */
 @Serializable
 data class FlowPattern(
     val spec: PatternSpec = PatternSpec(),
@@ -112,6 +115,13 @@ data class FlowPattern(
     val notes: List<String> = emptyList(),
     val design: GarmentDesign = GarmentDesign(),
 ) {
+    /** 给用户举的修改例子，按衣服说：有袖子的改袖长，下装改长度，无袖的改衣长。 */
+    fun exampleEdit(): String = when {
+        spec.category.lowerBody -> "${spec.category.lengthLabel}加长 3 厘米"
+        design.sleeveType(spec.category) == SleeveType.SLEEVELESS -> "衣长加长 3 厘米"
+        else -> "袖子剪短 2 厘米"
+    }
+
     /** 存进记录、给详情页看的制版结果。 */
     fun toPatternResult(): PatternResult = PatternResult(
         spec = spec,

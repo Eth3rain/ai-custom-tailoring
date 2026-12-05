@@ -5,12 +5,9 @@ import com.eth3rain.customtailoring.domain.CollarType
 import com.eth3rain.customtailoring.domain.Fit
 import com.eth3rain.customtailoring.domain.FlowPattern
 import com.eth3rain.customtailoring.domain.GarmentCategory
-import com.eth3rain.customtailoring.domain.GarmentDesign
-import com.eth3rain.customtailoring.domain.MeasureId
-import com.eth3rain.customtailoring.domain.PatternSpec
 import com.eth3rain.customtailoring.domain.Sex
 import com.eth3rain.customtailoring.domain.SleeveType
-import com.eth3rain.customtailoring.engine.PatternMath
+import com.eth3rain.customtailoring.engine.GarmentMeasures
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.ln
@@ -104,7 +101,7 @@ object PatternDrafts {
     private const val CHAR_CM = 3.9
 
     fun build(pattern: FlowPattern, measurements: BodyMeasurements, sex: Sex): PatternDraft {
-        val m = DraftMeasures(pattern, measurements, sex)
+        val m = GarmentMeasures(pattern, measurements, sex)
         val pieces = if (m.category.lowerBody) lower(m) else upper(m)
         return PatternDraft(title = "${m.category.label} · 基础版型", pieces = pieces)
     }
@@ -181,49 +178,6 @@ object PatternDrafts {
     // ───────────────────────── 共用 ─────────────────────────
 
     /** 画图要用的数值。规格表里模型给了的行直接用，没给的按量体数据推算。 */
-    private class DraftMeasures(pattern: FlowPattern, body: BodyMeasurements, sex: Sex) {
-        val design: GarmentDesign = pattern.design
-        val spec: PatternSpec = pattern.spec
-        val category: GarmentCategory = spec.category
-        val fit: Fit = spec.fit
-        val heightCm = body.resolved(MeasureId.HEIGHT, sex)
-        val upperArmCm = body.resolved(MeasureId.UPPER_ARM, sex)
-        val thighCm = body.resolved(MeasureId.THIGH, sex)
-
-        private val table: Map<String, Double> = run {
-            val computed = PatternMath.sizeSpec(body, sex, spec).associate { it.name to it.valueCm }.toMutableMap()
-            // 连衣裙按无袖出规格；模型说它有袖时，袖长和袖口借上衣的
-            val sleevedDress = spec.category == GarmentCategory.DRESS &&
-                pattern.design.sleeveType(spec.category) != SleeveType.SLEEVELESS
-            if (sleevedDress) {
-                PatternMath.sizeSpec(body, sex, spec.copy(category = GarmentCategory.BLOUSE))
-                    .forEach { computed.putIfAbsent(it.name, it.valueCm) }
-            }
-            // 模型给的行覆盖推算值
-            pattern.sizeSpec.forEach { computed[it.name] = it.valueCm }
-            computed
-        }
-
-        fun cm(name: String): Double = table.getValue(name)
-
-        fun has(name: String): Boolean = table.containsKey(name)
-
-        /** 衣长（连衣裙在规格表里也叫衣长）。对话里调过就用调过的值。 */
-        val lengthCm: Double
-            get() = design.lengthCm ?: cm("衣长")
-
-        val sleeveLengthCm: Double
-            get() = design.sleeveLengthCm ?: cm("袖长")
-
-        /** 袖子里比手臂多出来的松量。 */
-        val easeCm: Double
-            get() = design.easeCm ?: fit.easeCm
-
-        /** 袖窿深，从后领围线往下量。 */
-        val armholeY: Double
-            get() = cm("胸围") / 6 + 6.5
-    }
-
     /** 后领中点比领围线高出的量。各片的高度都从领围线（y = 0）量起。 */
     private const val NECK_RISE = 2.0
 
@@ -232,7 +186,7 @@ object PatternDrafts {
 
     // ───────────────────────── 上装 ─────────────────────────
 
-    private fun upper(m: DraftMeasures): List<DraftPiece> {
+    private fun upper(m: GarmentMeasures): List<DraftPiece> {
         val category = m.category
         val structured = category == GarmentCategory.JACKET || category == GarmentCategory.COAT
         val sleeveless = m.design.sleeveType(category) == SleeveType.SLEEVELESS
@@ -247,7 +201,7 @@ object PatternDrafts {
     }
 
     /** 上装的前后身共用的一组数值和画法。x = 0 是前中线或后中线，先画右半边，再镜像出左半边。 */
-    private class UpperBlock(private val m: DraftMeasures, private val collar: CollarType, private val sleeveless: Boolean) {
+    private class UpperBlock(private val m: GarmentMeasures, private val collar: CollarType, private val sleeveless: Boolean) {
         private val category = m.category
         private val dress = category == GarmentCategory.DRESS
         private val chest = m.cm("胸围")
@@ -463,7 +417,7 @@ object PatternDrafts {
     }
 
     /** 袖片：一片完整的袖子，中间是布纹线，两边是袖底缝。 */
-    private fun sleeve(m: DraftMeasures): DraftPiece {
+    private fun sleeve(m: GarmentMeasures): DraftPiece {
         val type = m.design.sleeveType(m.category)
         val structured = m.category == GarmentCategory.JACKET || m.category == GarmentCategory.COAT
         val armhole = m.armholeY
@@ -512,7 +466,7 @@ object PatternDrafts {
     }
 
     /** 领子。按领型画领片或领口贴边；无领的款式没有这一片。 */
-    private fun collarPiece(m: DraftMeasures, collar: CollarType): List<DraftPiece> {
+    private fun collarPiece(m: GarmentMeasures, collar: CollarType): List<DraftPiece> {
         val neck = m.cm("领围")
         val note = "领围 ${format(neck)}"
         return when (collar) {
@@ -575,89 +529,115 @@ object PatternDrafts {
 
     // ───────────────────────── 下装 ─────────────────────────
 
-    private fun lower(m: DraftMeasures): List<DraftPiece> =
+    private fun lower(m: GarmentMeasures): List<DraftPiece> =
         if (m.category == GarmentCategory.TROUSER) trousers(m) else skirt(m)
 
-    private fun trousers(m: DraftMeasures): List<DraftPiece> {
+    /**
+     * 裤片是整片（不是对折的半片）：x = 0 是挺缝线，向右是侧缝，向左是下裆缝，再往外的部分是裆部的宽量。
+     * 规格里的中裆和裤口是一条腿平摊的宽度（前后片合计），前后片各占一半，前片略窄、后片略宽。
+     */
+    private fun trousers(m: GarmentMeasures): List<DraftPiece> {
         val hip = m.cm("臀围")
         val waist = m.cm("腰围")
         // 规格里的上裆和裤长都带着腰头，裁片从腰头以下画起
         val rise = (m.cm("上裆") - WAISTBAND).coerceAtLeast(14.0)
-        val length = (m.cm("裤长") - WAISTBAND).coerceAtLeast(rise + 20.0)
-        val frontHip = hip / 4 - 1.0
-        val backHip = hip / 4 + 1.0
-        val frontFork = hip * 0.045
-        val backFork = hip * 0.105
-        // 裤口是平摊的宽度。规格里的值太窄时按大腿围兜底，免得画成细管子
-        val opening = max(m.cm("裤口") / 2, m.thighCm * 0.36)
-        val frontHem = opening - 2.0
-        val backHem = opening + 2.0
-        val kneeY = rise + (length - rise) * 0.52
-        val frontKnee = (frontHip + frontFork + frontHem) / 2 + 0.5
-        val backKnee = (backHip + backFork + backHem) / 2 - 1.0
-        val hipY = rise * 0.6
+        val length = (m.lengthCm - WAISTBAND).coerceAtLeast(rise + 20.0)
+        val hipY = rise * 0.5
+        val kneeY = rise + (length - rise) * 0.45
+        // 裤口和中裆窄得穿不过脚和膝盖时兜底
+        val knee = max(m.cm("中裆"), 26.0) / 2
+        val hem = max(m.cm("裤口"), 16.0) / 2
 
-        val front = Outline(DraftPoint(0.0, 0.0))
-            .curve(DraftPoint(frontHip * 0.35, -1.0), DraftPoint(frontHip * 0.7, -1.0), DraftPoint(frontHip, 0.0))
-            .curve(DraftPoint(frontHip, hipY), DraftPoint(frontHip + frontFork * 0.15, rise * 0.92), DraftPoint(frontHip + frontFork, rise))
-            .curve(DraftPoint(frontHip + frontFork - 0.6, rise + (kneeY - rise) * 0.4), DraftPoint(frontKnee + 0.8, kneeY), DraftPoint(frontKnee, kneeY))
-            .line(DraftPoint(frontHem, length))
-            .line(DraftPoint(0.0, length))
-            .line(DraftPoint(0.0, 0.0))
-            .closed()
-        val frontMarks = mutableListOf(
-            DraftLine(listOf(DraftPoint(0.0, hipY), DraftPoint(frontHip + frontFork * 0.25, hipY))),
-            DraftLine(listOf(DraftPoint(0.0, rise), DraftPoint(frontHip + frontFork, rise))),
-            DraftLine(listOf(DraftPoint(0.0, kneeY), DraftPoint(frontKnee, kneeY))),
-            // 门襟
-            DraftLine(listOf(DraftPoint(frontHip - 3.5, 0.0), DraftPoint(frontHip - 3.2, rise - 2.0))),
-            // 两个褶
-            DraftLine(listOf(DraftPoint(frontHip * 0.25, -0.8), DraftPoint(frontHip * 0.28, 13.0)), DraftLineStyle.SOLID),
-            DraftLine(listOf(DraftPoint(frontHip * 0.5, -1.0), DraftPoint(frontHip * 0.52, 12.0)), DraftLineStyle.SOLID),
-        )
+        fun piece(name: String, front: Boolean): DraftPiece {
+            val hipWidth = hip / 4 + if (front) -1.0 else 1.0
+            val fork = hip * if (front) 0.045 else 0.105
+            // 挺缝线放在前后裆宽（臀围线上的宽度加上裆部的宽量）四成多的地方，从裆点往侧缝方向量
+            val inseam = (hipWidth + fork) * (if (front) 0.42 else 0.45) - fork
+            val outseam = hipWidth - inseam
+            val crotchY = rise + if (front) 0.0 else 1.0
+            val kneeHalf = (knee + if (front) -1.0 else 1.0) / 2
+            val hemHalf = (hem + if (front) -1.0 else 1.0) / 2
+            val side = if (front) 0.4 else 1.0
+            // 前片的腰口是平的；后片的后中线一端抬高，腰口从这里斜向侧缝
+            val waistEnd = DraftPoint(-inseam, if (front) 0.0 else -3.5)
+            val sideTop = DraftPoint(outseam + if (front) 0.0 else 0.5, if (front) 0.0 else -0.8)
 
-        val back = Outline(DraftPoint(0.0, 0.5))
-            .curve(DraftPoint(backHip * 0.4, -2.0), DraftPoint(backHip * 0.8, -3.5), DraftPoint(backHip, -3.0))
-            .curve(DraftPoint(backHip + 0.4, rise * 0.55), DraftPoint(backHip + backFork * 0.2, rise * 0.94), DraftPoint(backHip + backFork, rise))
-            .curve(DraftPoint(backHip + backFork - 3.0, rise + (kneeY - rise) * 0.42), DraftPoint(backKnee + 1.6, kneeY), DraftPoint(backKnee, kneeY))
-            .line(DraftPoint(backHem, length))
-            .line(DraftPoint(0.0, length))
-            .line(DraftPoint(0.0, 0.5))
-            .closed()
-        val backMarks = mutableListOf(
-            DraftLine(listOf(DraftPoint(0.0, hipY), DraftPoint(backHip + backFork * 0.3, hipY))),
-            DraftLine(listOf(DraftPoint(0.0, rise), DraftPoint(backHip + backFork, rise))),
-            DraftLine(listOf(DraftPoint(0.0, kneeY), DraftPoint(backKnee, kneeY))),
-            // 后省
-            DraftLine(listOf(DraftPoint(backHip * 0.6, -2.4), DraftPoint(backHip * 0.6 + 0.4, 13.0)), DraftLineStyle.SOLID),
-        )
+            val outline = Outline(waistEnd)
+                .curve(
+                    DraftPoint(waistEnd.x + outseam * 0.3, if (front) -0.6 else -2.6),
+                    DraftPoint(sideTop.x - outseam * 0.3, if (front) -0.6 else -1.8),
+                    sideTop,
+                )
+                // 侧缝：腰到臀略向外鼓，到裆部再放宽一点，然后一路收到膝盖和裤口
+                .curve(DraftPoint(sideTop.x + side * 0.3, hipY * 0.5), DraftPoint(outseam + side, hipY + rise * 0.3), DraftPoint(outseam + side, crotchY))
+                .curve(DraftPoint(outseam + side * 0.6, crotchY + (kneeY - crotchY) * 0.4), DraftPoint(kneeHalf + 1.0, kneeY), DraftPoint(kneeHalf, kneeY))
+                .line(DraftPoint(hemHalf, length))
+                .line(DraftPoint(-hemHalf, length))
+                // 下裆缝：从裤口往上到膝盖，再撇向裆点
+                .curve(
+                    DraftPoint(-hemHalf - 0.8, length - (length - kneeY) * 0.35),
+                    DraftPoint(-kneeHalf - 0.5, kneeY + (length - kneeY) * 0.3),
+                    DraftPoint(-kneeHalf, kneeY),
+                )
+                .curve(
+                    DraftPoint(-kneeHalf - 1.5, kneeY - (kneeY - crotchY) * 0.4),
+                    DraftPoint(-inseam - fork + 1.5, crotchY + 3.0),
+                    DraftPoint(-inseam - fork, crotchY),
+                )
+            // 前裆缝弯回前中线，前中线再直着上去；后裆缝（后裆斜线）从裆点一路连到后中线的腰口
+            val closed = if (front) {
+                outline
+                    .curve(DraftPoint(-inseam - fork + 1.0, crotchY - rise * 0.25), DraftPoint(-inseam - 0.6, hipY + 2.5), DraftPoint(-inseam, hipY))
+                    .line(waistEnd)
+                    .closed()
+            } else {
+                outline
+                    .curve(DraftPoint(-inseam - fork + 3.5, crotchY - rise * 0.35), DraftPoint(-inseam - 0.5, 2.0), waistEnd)
+                    .closed()
+            }
+
+            val marks = mutableListOf(
+                DraftLine(listOf(DraftPoint(-inseam, hipY), DraftPoint(outseam, hipY))),
+                DraftLine(listOf(DraftPoint(-inseam - fork, crotchY), DraftPoint(outseam + side, crotchY))),
+                DraftLine(listOf(DraftPoint(-kneeHalf, kneeY), DraftPoint(kneeHalf, kneeY))),
+            )
+            if (front) {
+                // 门襟在前中线旁边，两个褶靠侧缝那边
+                marks += DraftLine(listOf(DraftPoint(-inseam + 1.0, 0.0), DraftPoint(-inseam + 1.3, rise - 3.0)), DraftLineStyle.SOLID)
+                for (share in listOf(0.4, 0.7)) {
+                    marks += DraftLine(listOf(DraftPoint(outseam * share, 0.0), DraftPoint(outseam * (share + 0.02), 13.0 - share * 2.0)), DraftLineStyle.SOLID)
+                }
+            } else {
+                // 后省
+                val x = outseam * 0.6
+                val top = -3.5 + (x - waistEnd.x) / (sideTop.x - waistEnd.x) * (sideTop.y - waistEnd.y)
+                marks += DraftLine(
+                    listOf(DraftPoint(x - 1.0, top), DraftPoint(x + 1.0, top), DraftPoint(x + 0.3, 13.0), DraftPoint(x - 0.3, 13.0), DraftPoint(x - 1.0, top)),
+                    DraftLineStyle.SOLID,
+                )
+            }
+            return DraftPiece(
+                name = name,
+                count = 2,
+                outline = closed,
+                marks = marks,
+                // 挺缝线就是布纹线，对着裤口的中间
+                grain = listOf(listOf(DraftPoint(0.0, 1.0), DraftPoint(0.0, length - 1.0))),
+                note = if (front) "裤长 ${format(length + WAISTBAND)}" else "臀围 ${format(hip)}",
+            )
+        }
 
         return listOf(
-            DraftPiece(
-                name = "前裤片",
-                count = 2,
-                outline = front,
-                marks = frontMarks,
-                // 挺缝线就是布纹线，对着裤口的中间
-                grain = listOf(listOf(DraftPoint(frontHem / 2, 1.0), DraftPoint(frontHem / 2, length - 1.0))),
-                note = "裤长 ${format(length + WAISTBAND)}",
-            ),
-            DraftPiece(
-                name = "后裤片",
-                count = 2,
-                outline = back,
-                marks = backMarks,
-                grain = listOf(listOf(DraftPoint(backHem / 2, 0.5), DraftPoint(backHem / 2, length - 1.0))),
-                note = "臀围 ${format(hip)}",
-            ),
+            piece("前裤片", front = true),
+            piece("后裤片", front = false),
             band("腰头", 1, waist + 3.0, WAISTBAND, 0.4, "腰围 ${format(waist)}"),
         )
     }
 
-    private fun skirt(m: DraftMeasures): List<DraftPiece> {
+    private fun skirt(m: GarmentMeasures): List<DraftPiece> {
         val waist = m.cm("腰围")
         val hip = m.cm("臀围")
-        val length = m.cm("裙长")
+        val length = m.lengthCm
         val hipY = (m.heightCm * 0.148 - WAISTBAND).coerceAtLeast(12.0)
         val hem = hip + when (m.fit) {
             Fit.SLIM -> 14.0

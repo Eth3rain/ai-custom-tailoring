@@ -154,9 +154,9 @@ object DemoFlow {
         if (wantsAdvance) {
             return Reply(
                 "制版数据定了，接下来是三维试穿。这是你穿着这件${current.spec.category.label}的三维模型，可以转动着看。" +
-                    "觉得哪里不合适直接说，比如「袖子剪短 2 厘米」，模型会跟着更新。满意就说「$ADVANCE」。",
+                    "觉得哪里不合适直接说，比如「${current.exampleEdit()}」，模型会跟着更新。满意就说「$ADVANCE」。",
                 FlowBlock(stage = FlowStage.TRYON),
-                listOf("袖子剪短 2 厘米", "换个颜色", ADVANCE),
+                listOf(current.exampleEdit(), "换个颜色", ADVANCE),
             )
         }
         if (images > 0) {
@@ -213,9 +213,9 @@ object DemoFlow {
         }
         return if (edited == null || edited == current) {
             Reply(
-                "现在在试穿这一步。想改哪里直接说，比如「袖子剪短 2 厘米」「衣长加长 3 厘米」「换个颜色」。满意就说「$ADVANCE」。",
+                "现在在试穿这一步。想改哪里直接说，比如「${current.exampleEdit()}」「换个颜色」。满意就说「$ADVANCE」。",
                 null,
-                listOf("袖子剪短 2 厘米", ADVANCE),
+                listOf(current.exampleEdit(), ADVANCE),
             )
         } else {
             Reply("改好了，三维试穿模型已经更新。还要再调整吗？满意就说「$ADVANCE」。", FlowBlock(pattern = edited), listOf(ADVANCE))
@@ -349,10 +349,10 @@ object DemoFlow {
     /** 量体项目在对话里的叫法：叫法 → 项目名。 */
     val MEASURE_NAMES: Map<String, String> = MeasureId.entries.associate { it.label to it.name }
 
-    /** 设计参数在对话里的叫法：叫法 → 参数名。 */
+    /** 设计参数在对话里的叫法：叫法 → 参数名。长度在上装叫衣长，在裤装叫裤长、在裙装叫裙长。 */
     val DESIGN_NAMES: Map<String, String> = mapOf(
         "袖子" to "SLEEVE", "袖长" to "SLEEVE",
-        "衣长" to "LENGTH", "身长" to "LENGTH",
+        "衣长" to "LENGTH", "身长" to "LENGTH", "裤长" to "LENGTH", "裙长" to "LENGTH",
         "领围" to "COLLAR", "领子" to "COLLAR",
         "下摆" to "HEM",
     )
@@ -360,7 +360,7 @@ object DemoFlow {
     /** 「袖子剪短 2 厘米」「衣长改成 75」这类对设计参数的修改。改不了时返回 null。 */
     private fun editDesign(pattern: FlowPattern, text: String): FlowPattern? {
         val edit = ValueEdit.parse(text, DESIGN_NAMES) ?: return null
-        val specName = specNameOf(edit.key) ?: return null
+        val specName = specNameOf(edit.key, pattern.spec.category) ?: return null
         // 以调过的值为准，没调过就从规格表里取
         val base = pattern.design.value(edit.key)
             ?: pattern.sizeSpec.firstOrNull { it.name == specName }?.valueCm
@@ -374,9 +374,13 @@ object DemoFlow {
     }
 
     /** 规格表里和设计参数同名的那一行。 */
-    private val ROW_KEYS = mapOf("袖长" to "SLEEVE", "衣长" to "LENGTH", "领围" to "COLLAR", "下摆" to "HEM")
+    private val ROW_KEYS = mapOf(
+        "袖长" to "SLEEVE", "衣长" to "LENGTH", "裤长" to "LENGTH", "裙长" to "LENGTH", "领围" to "COLLAR", "下摆" to "HEM",
+    )
 
-    private fun specNameOf(key: String): String? = ROW_KEYS.entries.firstOrNull { it.value == key }?.key
+    /** 某个设计参数在这个品类的规格表里对应哪一行；这个品类没有这一行时返回 null。 */
+    private fun specNameOf(key: String, category: GarmentCategory): String? =
+        if (key == "LENGTH") category.lengthLabel else ROW_KEYS.entries.firstOrNull { it.value == key }?.key
 
     private fun GarmentDesign.value(key: String): Double? = when (key) {
         "SLEEVE" -> sleeveLengthCm

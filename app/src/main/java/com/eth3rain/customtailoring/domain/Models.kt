@@ -70,15 +70,16 @@ data class MeasurementHints(
     val sex: Sex = Sex.UNSPECIFIED,
 )
 
+/** [lengthLabel] 是长度在成品规格表和对话里的叫法。 */
 @Serializable
-enum class GarmentCategory(val label: String, val lowerBody: Boolean = false) {
+enum class GarmentCategory(val label: String, val lowerBody: Boolean = false, val lengthLabel: String = "衣长") {
     SHIRT("衬衫"),
     BLOUSE("上衣"),
     JACKET("西装外套"),
     COAT("大衣"),
     DRESS("连衣裙"),
-    TROUSER("裤装", lowerBody = true),
-    SKIRT("半身裙", lowerBody = true),
+    TROUSER("裤装", lowerBody = true, lengthLabel = "裤长"),
+    SKIRT("半身裙", lowerBody = true, lengthLabel = "裙长"),
 }
 
 @Serializable

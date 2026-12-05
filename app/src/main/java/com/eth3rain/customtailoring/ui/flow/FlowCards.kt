@@ -88,8 +88,8 @@ import com.eth3rain.customtailoring.util.Formats
 import kotlinx.coroutines.flow.first
 
 /** 相机到人体的距离，用身高的倍数表示。卡片里地方小，拉得近一些人体才看得清。 */
-private const val CARD_VIEW_DISTANCE = 1.45f
-private const val FULL_VIEW_DISTANCE = 1.45f
+internal const val CARD_VIEW_DISTANCE = 1.45f
+internal const val FULL_VIEW_DISTANCE = 1.45f
 
 /** 显示数据卡时用得到的上下文：现在能不能在卡片上操作，点了之后做什么。 */
 internal class CardContext(
@@ -117,6 +117,7 @@ internal class CardContext(
  * 其它回复里的同类数据收成一行。
  *
  * [patternActions] 为 true 的是制版阶段的最后一条回复：在它上面给出定款式的两种方式（发参考图、自己勾勒）。
+ * [tryOn] 是当前的制版数据，只交给该挂三维试穿卡的那条回复（试穿和保存阶段的最后一条回复）；其它回复拿到 null。
  */
 @Composable
 internal fun FlowCardView(
@@ -124,13 +125,15 @@ internal fun FlowCardView(
     profile: FlowProfile?,
     measurements: BodyMeasurements?,
     pattern: FlowPattern?,
-    /** 当前的量体数据，展开图按它来画；哪条回复都能拿到。 */
+    /** 当前的量体数据，展开图和三维试穿按它来画；哪条回复都能拿到。 */
     body: BodyMeasurements?,
+    tryOn: FlowPattern?,
     patternActions: Boolean,
     collapsed: Boolean,
     context: CardContext,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (tryOn != null && body != null) TryOnCard(tryOn, body, context)
         if (profile != null) {
             ProfileCard(profile, context)
         } else if (collapsed && card.profile != null) {
@@ -438,7 +441,7 @@ private fun MeasureCard(measurements: BodyMeasurements, context: CardContext) {
 }
 
 @Composable
-private fun RotateHint(modifier: Modifier = Modifier) {
+internal fun RotateHint(modifier: Modifier = Modifier) {
     Text(
         "拖动旋转 · 双指缩放",
         style = MaterialTheme.typography.labelSmall,

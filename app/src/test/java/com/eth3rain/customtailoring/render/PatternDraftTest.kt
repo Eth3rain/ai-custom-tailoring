@@ -201,10 +201,48 @@ class PatternDraftTest {
     }
 
     @Test
+    fun `trouser pieces are as wide as the finished garment`() {
+        val front = draft(GarmentCategory.TROUSER).pieces.first { it.name == "前裤片" }
+        val back = draft(GarmentCategory.TROUSER).pieces.first { it.name == "后裤片" }
+        val spec = pattern(GarmentCategory.TROUSER).sizeSpec
+        fun row(name: String) = spec.first { it.name == name }.valueCm
+
+        /** 裁片在高度 y 附近有多宽：取这一带最左和最右的点。 */
+        fun widthAt(piece: DraftPiece, y: Double): Double {
+            val xs = piece.outline.filter { abs(it.y - y) < 1.0 }.map { it.x }
+            return xs.max() - xs.min()
+        }
+
+        val length = row("裤长") - 4.0
+        // 臀围线：一片占四分之一，前片减 1
+        assertEquals(row("臀围") / 4 - 1.0, widthAt(front, (row("上裆") - 4.0) * 0.5), 1.5)
+        // 中裆和裤口是一条腿平摊的宽度，前后片各占一半，前片略窄、后片略宽
+        assertEquals(row("中裆") / 2 - 1.0, widthAt(front, (row("上裆") - 4.0) + (length - (row("上裆") - 4.0)) * 0.45), 0.8)
+        assertEquals(row("中裆") / 2 + 1.0, widthAt(back, (row("上裆") - 4.0) + (length - (row("上裆") - 4.0)) * 0.45), 0.8)
+        assertEquals(row("裤口") / 2 - 1.0, widthAt(front, length), 0.3)
+        assertEquals(row("裤口") / 2 + 1.0, widthAt(back, length), 0.3)
+        // 裆部的宽量在下裆缝一侧：裆点比腰口的左端更靠左
+        val rise = row("上裆") - 4.0
+        fun leftAt(y: Double) = front.outline.filter { abs(it.y - y) < 1.0 }.minOf { it.x }
+        assertTrue(leftAt(rise) < leftAt(0.0) - 3.0)
+    }
+
+    @Test
     fun `a loose skirt flares more than a slim one`() {
         fun hem(fit: Fit) = draft(GarmentCategory.SKIRT, fit = fit).pieces.first { it.name == "前裙片" }
         assertTrue(hem(Fit.LOOSE).width > hem(Fit.REGULAR).width + 10.0)
         assertTrue(hem(Fit.SLIM).width < hem(Fit.REGULAR).width - 4.0)
+    }
+
+    @Test
+    fun `a skirt follows the length given in the conversation`() {
+        val pieces = draft(GarmentCategory.SKIRT, GarmentDesign(lengthCm = 50.0)).pieces
+        val front = pieces.first { it.name == "前裙片" }
+        // 腰口上拱、下摆下垂，裁片比裙长略高一点
+        assertEquals(50.0, front.height, 2.5)
+        assertTrue(front.label.endsWith("裙长 50"))
+        assertEquals(50.0, pieces.first { it.name == "后裙片" }.height, 2.5)
+        assertEquals(pattern(GarmentCategory.SKIRT).sizeSpec.first { it.name == "裙长" }.valueCm + 2.3, draft(GarmentCategory.SKIRT).pieces.first { it.name == "前裙片" }.height, 0.5)
     }
 
     // ───────────────────────── 缝份和排版 ─────────────────────────

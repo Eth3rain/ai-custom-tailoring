@@ -58,7 +58,6 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.eth3rain.customtailoring.domain.BodyMeasurements
 import com.eth3rain.customtailoring.domain.FlowPattern
-import com.eth3rain.customtailoring.domain.GarmentDesign
 import com.eth3rain.customtailoring.domain.PatternSource
 import com.eth3rain.customtailoring.domain.Sex
 import com.eth3rain.customtailoring.render.DraftPalette
@@ -145,21 +144,7 @@ internal fun PatternCard(
             ReferenceRow(spec.source, spec.referencePhotoPaths)
         }
         Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(Color(spec.colorArgb)),
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                listOf(spec.category.label, spec.style.label, spec.fabric.label, spec.fit.label)
-                    .plus(listOfNotNull(pattern.design.sleeveType?.label, pattern.design.collarType?.label))
-                    .joinToString(" · "),
-                style = MaterialTheme.typography.titleMedium,
-            )
-        }
+        GarmentHeadline(pattern)
         if (pattern.suggestedSize.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -179,7 +164,7 @@ internal fun PatternCard(
             Spacer(Modifier.height(12.dp))
             SpecGrid(pattern)
         }
-        DesignAdjustments(pattern.design)
+        DesignAdjustments(pattern)
         if (pattern.notes.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             pattern.notes.forEach { note ->
@@ -289,11 +274,33 @@ private fun SpecGrid(pattern: FlowPattern) {
     }
 }
 
-/** 对话里调整过的设计参数。模型没给的项不显示。 */
+/** 一行说清是什么衣服：颜色圆点，后面是品类 · 风格 · 面料 · 版型（模型给了袖型、领型时一并显示）。 */
 @Composable
-private fun DesignAdjustments(design: GarmentDesign) {
+internal fun GarmentHeadline(pattern: FlowPattern, modifier: Modifier = Modifier) {
+    val spec = pattern.spec
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(Color(spec.colorArgb)),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            listOf(spec.category.label, spec.style.label, spec.fabric.label, spec.fit.label)
+                .plus(listOfNotNull(pattern.design.sleeveType?.label, pattern.design.collarType?.label))
+                .joinToString(" · "),
+            style = MaterialTheme.typography.titleMedium,
+        )
+    }
+}
+
+/** 模型给过的设计参数（衣长、袖长等），一行标签。长度的叫法按品类来：裤装是裤长、裙装是裙长。模型没给的项不显示。 */
+@Composable
+internal fun DesignAdjustments(pattern: FlowPattern, modifier: Modifier = Modifier) {
+    val design = pattern.design
     val items = listOf(
-        "衣长" to design.lengthCm,
+        pattern.spec.category.lengthLabel to design.lengthCm,
         "袖长" to design.sleeveLengthCm,
         "领围" to design.collarCm,
         "下摆" to design.hemCm,
@@ -302,7 +309,7 @@ private fun DesignAdjustments(design: GarmentDesign) {
     if (items.isEmpty()) return
 
     Spacer(Modifier.height(8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items.forEach {
             InfoChip(
                 it,

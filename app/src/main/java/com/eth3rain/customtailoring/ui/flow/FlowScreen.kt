@@ -268,6 +268,12 @@ private fun Conversation(
     val lastMeasurements = state.messages.lastOrNull { it.card?.measurements != null && !it.viaModule }?.id
     // 制版数据卡显示的是当前最新的制版数据，只留最后给出的那一张
     val lastPattern = state.messages.lastOrNull { it.card?.pattern != null && !it.viaModule }?.id
+    // 三维试穿卡挂在试穿、保存阶段最后一条说完的回复上。回复还在生成时它留在上一条回复上，三维视图不会先消失再出现
+    val tryOnHost = if (state.stage == FlowStage.TRYON || state.stage == FlowStage.DONE) {
+        state.messages.lastOrNull { it.role == FlowRole.ASSISTANT && !it.error && !it.streaming }?.id
+    } else {
+        null
+    }
     // 资料卡在资料阶段固定挂在最后一条回复下面（模型没给资料卡时也能直接填写），之后只留最后给出的那张
     val lastProfile = if (state.stage == FlowStage.INFO) {
         lastReply
@@ -307,6 +313,7 @@ private fun Conversation(
                 // 定款式的两种方式只挂在制版阶段最后一条回复上
                 patternActions = state.stage == FlowStage.PATTERN && message.id == lastReply,
                 body = state.measurements,
+                tryOn = state.pattern.takeIf { message.id == tryOnHost },
                 context = context,
             )
         }
@@ -325,8 +332,10 @@ private fun MessageItem(
     patternModule: FlowPattern?,
     /** 在这条回复上给出定款式的两种方式。 */
     patternActions: Boolean,
-    /** 当前的量体数据，画展开图用。 */
+    /** 当前的量体数据，画展开图和三维试穿用。 */
     body: BodyMeasurements?,
+    /** 该挂三维试穿卡的那条回复拿到当前的制版数据，其它回复拿到 null。 */
+    tryOn: FlowPattern?,
     context: CardContext,
 ) {
     when (message.role) {
@@ -362,7 +371,7 @@ private fun MessageItem(
             val card = message.card
             val hasCard = card != null && !card.isEmpty
             val hasActions = patternActions && patternModule == null
-            if (!message.streaming && !message.error && (hasCard || profileModule != null || patternModule != null || hasActions)) {
+            if (!message.streaming && !message.error && (hasCard || profileModule != null || patternModule != null || tryOn != null || hasActions)) {
                 Spacer(Modifier.height(8.dp))
                 FlowCardView(
                     card = card ?: FlowCard(),
@@ -370,6 +379,7 @@ private fun MessageItem(
                     measurements = measureModule,
                     pattern = patternModule,
                     body = body,
+                    tryOn = tryOn,
                     patternActions = patternActions,
                     // 在量体卡上加减引出的回复不提示「最新结果在下方」：卡片就在它上面
                     collapsed = !message.viaModule,

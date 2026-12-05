@@ -225,6 +225,22 @@ class DemoFlowTest {
     }
 
     @Test
+    fun `lower garments take their length from the conversation, and the examples follow the garment`() {
+        val trousers = requireNotNull(DemoFlow.reply(state(FlowStage.PATTERN), "换成裤子").block?.pattern)
+        assertEquals(GarmentCategory.TROUSER, trousers.spec.category)
+
+        val entry = DemoFlow.reply(state(FlowStage.PATTERN).copy(pattern = trousers), "下一步")
+        assertEquals("裤长加长 3 厘米", entry.suggestions.first())
+        assertTrue(entry.text.contains("裤长加长"))
+
+        val before = trousers.sizeSpec.first { it.name == "裤长" }.valueCm
+        val longer = requireNotNull(DemoFlow.reply(state(FlowStage.TRYON).copy(pattern = trousers), "裤长加长 3 厘米").block?.pattern)
+        assertEquals(before + 3.0, longer.design.lengthCm!!, 1e-6)
+        assertEquals(before + 3.0, longer.sizeSpec.first { it.name == "裤长" }.valueCm, 1e-6)
+        assertTrue(longer.sizeSpec.none { it.name == "衣长" })
+    }
+
+    @Test
     fun `a round that was blocked by the front end does not try to advance again`() {
         val reply = DemoFlow.reply(state(FlowStage.MEASURE), "下一步", blocked = "还没有量体数据，不能进入制版")
 
