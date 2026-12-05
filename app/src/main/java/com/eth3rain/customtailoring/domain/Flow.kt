@@ -87,7 +87,21 @@ data class GarmentDesign(
     val collarCm: Double? = null,
     val hemCm: Double? = null,
     val easeCm: Double? = null,
-)
+    val sleeveType: SleeveType? = null,
+    val collarType: CollarType? = null,
+) {
+    /** 模型没说袖型时按品类取默认：连衣裙无袖，其余长袖。 */
+    fun sleeveType(category: GarmentCategory): SleeveType =
+        sleeveType ?: if (category == GarmentCategory.DRESS) SleeveType.SLEEVELESS else SleeveType.LONG
+
+    /** 模型没说领型时按品类取默认：上衣和连衣裙是圆领，其余翻领。 */
+    fun collarType(category: GarmentCategory): CollarType =
+        collarType ?: if (category.lowerBody || category == GarmentCategory.BLOUSE || category == GarmentCategory.DRESS) {
+            CollarType.ROUND
+        } else {
+            CollarType.TURNDOWN
+        }
+}
 
 /** 对话里得出的制版数据。 */
 @Serializable

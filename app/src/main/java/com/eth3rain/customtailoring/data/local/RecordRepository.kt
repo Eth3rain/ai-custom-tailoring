@@ -78,21 +78,23 @@ class RecordRepository(
         get(id)?.let { save(it.copy(name = name.trim())) }
     }
 
-    /** 删除记录及其引用的照片文件。 */
+    /** 删除记录及其引用的图片文件（量体照片、参考图、勾勒图）。别的记录还在用的不删。 */
     suspend fun delete(id: String) {
         mutex.withLock {
             val target = _records.value.firstOrNull { it.id == id }
             if (target != null) {
-                val paths = target.photoPaths + target.pattern?.spec?.referencePhotoPaths.orEmpty()
-                val stillUsed = _records.value.filter { it.id != id }
-                    .flatMap { it.photoPaths + it.pattern?.spec?.referencePhotoPaths.orEmpty() }
-                    .toSet()
-                paths.filter { it !in stillUsed }.forEach(::deletePrivateFile)
+                val stillUsed = _records.value.filter { it.id != id }.flatMap(::imagePaths).toSet()
+                imagePaths(target).filter { it !in stillUsed }.forEach(::deletePrivateFile)
             }
             dir.resolve("$id.json").delete()
             _records.value = _records.value.filterNot { it.id == id }
         }
     }
+
+    /** 一条记录引用到的全部图片：量体照片，加上对话里发过的参考图和勾勒图（制版结果和消息里各记了一份）。 */
+    private fun imagePaths(record: TailoringRecord): List<String> =
+        record.photoPaths + record.pattern?.spec?.referencePhotoPaths.orEmpty() +
+            record.flow?.messages.orEmpty().flatMap { it.imagePaths }
 
     private fun deletePrivateFile(path: String) {
         runCatching {

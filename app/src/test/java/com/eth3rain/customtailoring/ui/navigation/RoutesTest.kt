@@ -97,4 +97,11 @@ class RoutesTest {
     fun `the guide can open the community search page`() {
         assertEquals(Routes.SEARCH, Routes.fromGuide("search"))
     }
+
+    @Test
+    fun `the sketch page belongs to one conversation and is not a tab`() {
+        assertEquals("sketch/r1", Routes.sketch("r1"))
+        assertTrue(Routes.SKETCH.endsWith("/{recordId}"))
+        assertFalse(Routes.SKETCH in Routes.topLevel)
+    }
 }

@@ -153,4 +153,30 @@ class FlowRulesTest {
         val blocked = FlowRules.check(FlowStage.MEASURE, FlowStage.PATTERN, state(FlowStage.MEASURE), "下一步") as FlowRules.Advance.Blocked
         assertNotEquals(blocked.reason, blocked.userReason)
     }
+
+    @Test
+    fun `a pattern keeps where its design came from unless the model names a new one`() {
+        val reference = FlowPattern(
+            spec = PatternSpec(source = PatternSource.REFERENCE, referencePhotoPaths = listOf("/photos/ref.jpg")),
+            sizeSpec = listOf(SizeSpecItem("衣长", 72.0)),
+        )
+
+        // 模型只是按文字调整，没提来源：还是照着参考图做的那一版，规格换成新的
+        val adjusted = FlowRules.apply(state(pattern = reference), FlowBlock(pattern = pattern))
+        assertEquals(PatternSource.REFERENCE, adjusted.pattern?.spec?.source)
+        assertEquals(listOf("/photos/ref.jpg"), adjusted.pattern?.spec?.referencePhotoPaths)
+        assertEquals(pattern.sizeSpec, adjusted.pattern?.sizeSpec)
+
+        // 模型明说是勾勒：换成新的来源
+        val sketch = FlowPattern(spec = PatternSpec(source = PatternSource.SKETCH, referencePhotoPaths = listOf("/photos/sketch.png")))
+        assertEquals(sketch.spec, FlowRules.mergePattern(reference, sketch).spec)
+
+        // 同一种来源换了一张图
+        val another = FlowPattern(spec = PatternSpec(source = PatternSource.REFERENCE, referencePhotoPaths = listOf("/photos/second.jpg")))
+        assertEquals(another.spec, FlowRules.mergePattern(reference, another).spec)
+
+        // 还没有制版数据时原样使用；新款式默认算用文字定的
+        assertEquals(pattern, FlowRules.mergePattern(null, pattern))
+        assertEquals(PatternSource.TEXT, PatternSpec().source)
+    }
 }

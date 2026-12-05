@@ -18,6 +18,8 @@ object Routes {
 
     const val MEASURE = "measure?recordId={recordId}"
     const val FLOW = "flow/{recordId}"
+    /** 自己勾勒：从对话流程页进来，画完回到对话。 */
+    const val SKETCH = "sketch/{recordId}"
     const val RECORD_DETAIL = "record/{recordId}"
     const val AGENT = "agent"
     const val MY_POSTS = "my_posts"
@@ -44,6 +46,8 @@ object Routes {
         if (recordId == null) "measure" else "measure?recordId=$recordId"
 
     fun flow(recordId: String): String = "flow/$recordId"
+
+    fun sketch(recordId: String): String = "sketch/$recordId"
 
     fun recordDetail(recordId: String): String = "record/$recordId"
 

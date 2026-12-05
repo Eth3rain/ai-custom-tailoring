@@ -18,7 +18,12 @@ class DemoTailoringGateway : TailoringGateway {
     override val kind = EngineKind.DEMO
 
     override fun chat(request: FlowRequest): Flow<FlowEvent> = flow {
-        val reply = DemoFlow.reply(request.state, request.message.text, request.blocked)
+        val reply = DemoFlow.reply(
+            request.state,
+            request.message.text,
+            blocked = request.blocked,
+            images = request.message.imagePaths.size,
+        )
         reply.text.chunked(4).forEach {
             emit(FlowEvent.Token(it))
             delay(25)

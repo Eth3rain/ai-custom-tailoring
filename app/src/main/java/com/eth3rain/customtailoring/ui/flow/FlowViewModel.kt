@@ -1,5 +1,6 @@
 package com.eth3rain.customtailoring.ui.flow
 
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -21,17 +22,22 @@ import com.eth3rain.customtailoring.domain.FlowPattern
 import com.eth3rain.customtailoring.domain.FlowRules
 import com.eth3rain.customtailoring.domain.MeasureEdits
 import com.eth3rain.customtailoring.domain.MeasureId
+import com.eth3rain.customtailoring.domain.PatternSource
 import com.eth3rain.customtailoring.domain.TailoringGateway
 import com.eth3rain.customtailoring.domain.UserProfile
 import com.eth3rain.customtailoring.flow.TailoringRouter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 量体数据卡上的改动同步给大模型的进度。 */
 enum class MeasureSync {
@@ -106,6 +112,9 @@ class FlowViewModel(
 
     /** 最近一次发出去的用户消息，出错时用它重试。 */
     private var lastUser: FlowMessage? = null
+
+    /** 带了参考图或勾勒图、模型还没有给出制版数据的那一轮：来源 → 图片。 */
+    private var pendingOrigin: Pair<PatternSource, List<String>>? = null
 
     /** 量体卡上改过、还没告诉模型的项：项 → 用户改成的值。按改动的先后排列。 */
     private val unsent = LinkedHashMap<MeasureId, Double>()
@@ -236,7 +245,7 @@ class FlowViewModel(
         }
     }
 
-    // ───────────────────────── 附件：相册和拍照 ─────────────────────────
+    // ───────────────────────── 附件：相册、拍照和勾勒 ─────────────────────────
 
     fun newCaptureTarget(): PhotoStore.CaptureTarget = container.photos.newCaptureTarget()
 
@@ -247,7 +256,9 @@ class FlowViewModel(
         if (uris.isEmpty() || _state.value.busy) return
         viewModelScope.launch {
             val paths = uris.take(MAX_ATTACHMENTS).mapNotNull { container.photos.import(it) }
-            if (paths.isNotEmpty()) deliver(FlowMessage(nextId++, FlowRole.USER, _state.value.input.trim(), imagePaths = paths))
+            if (paths.isNotEmpty()) {
+                deliver(FlowMessage(nextId++, FlowRole.USER, _state.value.input.trim(), imagePaths = paths), PatternSource.REFERENCE)
+            }
         }
     }
 
@@ -256,13 +267,38 @@ class FlowViewModel(
         viewModelScope.launch {
             val imported = container.photos.importFile(target.file.path)
             container.photos.discardCapture(target)
-            if (imported != null) deliver(FlowMessage(nextId++, FlowRole.USER, _state.value.input.trim(), imagePaths = listOf(imported)))
+            if (imported != null) {
+                deliver(FlowMessage(nextId++, FlowRole.USER, _state.value.input.trim(), imagePaths = listOf(imported)), PatternSource.REFERENCE)
+            }
+        }
+    }
+
+    /**
+     * 勾勒页画完了：线条已经存成图片，连同品类和要求一起发给模型。
+     * 模型还在回上一句时先等着，回完了再发，勾勒不会丢。
+     */
+    fun addSketch(bitmap: Bitmap, text: String) {
+        viewModelScope.launch {
+            // 存盘不在半路被打断：存了一半又拿不到路径，会留下没人引用的文件
+            val path = withContext(Dispatchers.IO + NonCancellable) { container.photos.savePng(bitmap, "sketch") }
+            try {
+                _state.first { !it.busy }
+            } catch (e: CancellationException) {
+                // 没等到模型回完就离开了对话页：这张图没人引用了
+                container.photos.delete(path)
+                throw e
+            }
+            deliver(FlowMessage(nextId++, FlowRole.USER, text, imagePaths = listOf(path)), PatternSource.SKETCH)
         }
     }
 
     // ───────────────────────── 一轮对话 ─────────────────────────
 
-    private fun deliver(user: FlowMessage) {
+    /**
+     * 发出用户的一句话并等模型回复。[source] 是这一句带了参考图（[PatternSource.REFERENCE]）
+     * 还是勾勒图（[PatternSource.SKETCH]），没有带图时为 null。
+     */
+    private fun deliver(user: FlowMessage, source: PatternSource? = null) {
         if (_state.value.busy) return
         lastUser = user
         // 用户自己发了话，之前在量体卡上改的那几项就不用再替他守着了
@@ -278,27 +314,33 @@ class FlowViewModel(
                 unavailableAction = null,
             )
         }
+        // 带了图片的这一句先存盘：图片文件从此有记录引用着，这一轮中途中断也不会留下没人管的文件
+        if (user.imagePaths.isNotEmpty()) viewModelScope.launch { persist(_state.value.toFlowState()) }
         job = viewModelScope.launch {
             when (val resolved = container.tailoring.resolve()) {
-                is TailoringRouter.Resolved.Unavailable -> _state.update {
-                    it.copy(
-                        // 没有模型可用时把这一问一答都收回来，输入框里的字留着
-                        messages = it.messages.filterNot { message -> message.id == pending.id || message.id == user.id },
-                        busy = false,
-                        input = if (user.text == FlowRequest.OPENING || user.imagePaths.isNotEmpty() || user.viaModule) "" else user.text,
-                        unavailableReason = resolved.reason,
-                        unavailableAction = resolved.action,
-                        measureSync = if (user.viaModule) MeasureSync.FAILED else it.measureSync,
-                    )
+                is TailoringRouter.Resolved.Unavailable -> {
+                    // 这一问一答都收不回来时，刚为它导入的图片也删掉
+                    user.imagePaths.forEach { container.photos.delete(it) }
+                    _state.update {
+                        it.copy(
+                            // 没有模型可用时把这一问一答都收回来，输入框里的字留着
+                            messages = it.messages.filterNot { message -> message.id == pending.id || message.id == user.id },
+                            busy = false,
+                            input = if (user.text == FlowRequest.OPENING || user.imagePaths.isNotEmpty() || user.viaModule) "" else user.text,
+                            unavailableReason = resolved.reason,
+                            unavailableAction = resolved.action,
+                            measureSync = if (user.viaModule) MeasureSync.FAILED else it.measureSync,
+                        )
+                    }
                 }
 
-                is TailoringRouter.Resolved.Ready -> stream(resolved.gateway, pending, user, usedDemo = false)
-                is TailoringRouter.Resolved.DemoFallback -> stream(resolved.gateway, pending, user, usedDemo = true)
+                is TailoringRouter.Resolved.Ready -> stream(resolved.gateway, pending, user, source, usedDemo = false)
+                is TailoringRouter.Resolved.DemoFallback -> stream(resolved.gateway, pending, user, source, usedDemo = true)
             }
         }
     }
 
-    private suspend fun stream(gateway: TailoringGateway, pending: FlowMessage, user: FlowMessage, usedDemo: Boolean) {
+    private suspend fun stream(gateway: TailoringGateway, pending: FlowMessage, user: FlowMessage, source: PatternSource?, usedDemo: Boolean) {
         val before = _state.value
         val history = before.messages.filter {
             it.id != pending.id && it.id != user.id && !it.error && it.role != FlowRole.NOTICE
@@ -335,7 +377,7 @@ class FlowViewModel(
         }
 
         val reply = _state.value.messages.firstOrNull { it.id == pending.id } ?: return
-        settle(before.toFlowState().copy(messages = emptyList()), block, reply, user.text)
+        settle(before.toFlowState().copy(messages = emptyList()), block, reply, user, source)
         afterRound(reply)
     }
 
@@ -343,8 +385,9 @@ class FlowViewModel(
      * 一轮结束：把数据块并入状态，再决定放不放行模型声明的阶段，最后存盘。
      * 回复出错时对话原样存下来，下次进来还能重试；被拦下时插一条提示，并把原因留给下一次请求。
      * [block] 为空表示这一轮模型只说了话，没有附带数据。
+     * [user] 是用户这一轮发的那句；带了参考图或勾勒图（[source]）时，款式来源和图片由应用记在制版数据上。
      */
-    private suspend fun settle(base: FlowState, block: FlowBlock?, reply: FlowMessage, userText: String) {
+    private suspend fun settle(base: FlowState, block: FlowBlock?, reply: FlowMessage, user: FlowMessage, source: PatternSource?) {
         // 出错的这一轮不算数：数据不并入，阶段不前进
         val data = block?.takeIf { !reply.error } ?: FlowBlock()
         // 量体卡上的改动优先：模型回的量体数据里，用户改过的几项写回用户改的值
@@ -354,8 +397,8 @@ class FlowViewModel(
         var notice: String? = null
         val requested = data.stage
         if (requested != null && requested != withData.stage) {
-            when (val verdict = FlowRules.check(withData.stage, requested, withData, userText)) {
-                is FlowRules.Advance.Allowed -> next = withData.copy(stage = verdict.stage)
+            when (val verdict = FlowRules.check(withData.stage, requested, withData, user.text)) {
+                is FlowRules.Advance.Allowed -> next = next.copy(stage = verdict.stage)
                 is FlowRules.Advance.Blocked -> {
                     notice = verdict.userReason
                     blocked = verdict.reason
@@ -363,6 +406,16 @@ class FlowViewModel(
 
                 FlowRules.Advance.Unchanged -> Unit
             }
+        }
+        // 图片是应用带进对话的，这一版款式照着哪张图做由应用说了算，不靠模型转述。
+        // 带图的那一轮模型没有给出制版数据时先记着，等它给出来再标上去。
+        val origin = source?.let { it to user.imagePaths } ?: pendingOrigin
+        val produced = if (!reply.error) next.pattern.takeIf { data.pattern != null } else null
+        if (origin != null && produced != null) {
+            next = next.copy(pattern = produced.copy(spec = produced.spec.copy(source = origin.first, referencePhotoPaths = origin.second)))
+            pendingOrigin = null
+        } else if (origin != null && source != null && !reply.error) {
+            pendingOrigin = origin
         }
         val answered = if (reply.error) {
             reply

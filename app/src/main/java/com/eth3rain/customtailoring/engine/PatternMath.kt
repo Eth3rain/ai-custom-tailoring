@@ -40,7 +40,7 @@ object PatternMath {
 
     private val sizeLetters = listOf("XS", "S", "M", "L", "XL", "XXL")
 
-    /** 有袖上装的袖口半围。 */
+    /** 有袖上装的袖口围长（成品袖口一周）。 */
     private val cuffWidth = mapOf(
         GarmentCategory.SHIRT to 22.0,
         GarmentCategory.BLOUSE to 20.0,

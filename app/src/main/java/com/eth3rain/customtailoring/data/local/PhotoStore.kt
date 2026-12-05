@@ -68,6 +68,13 @@ class PhotoStore(
         }.getOrNull()
     }
 
+    /** 把应用自己画出来的图（用户的勾勒）原样存成 PNG，线条清晰、没有压缩杂色。 */
+    suspend fun savePng(bitmap: Bitmap, prefix: String): String = withContext(Dispatchers.IO) {
+        val target = File(dir, "${prefix}_${UUID.randomUUID()}.png")
+        target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        target.path
+    }
+
     /** 删除应用照片目录下的文件，目录外的一律忽略。 */
     fun delete(path: String) {
         val file = File(path)

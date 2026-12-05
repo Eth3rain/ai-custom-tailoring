@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.SmartToy
@@ -54,6 +55,7 @@ import com.eth3rain.customtailoring.data.local.PhotoStore
 import com.eth3rain.customtailoring.domain.BodyMeasurements
 import com.eth3rain.customtailoring.domain.FlowCard
 import com.eth3rain.customtailoring.domain.FlowMessage
+import com.eth3rain.customtailoring.domain.FlowPattern
 import com.eth3rain.customtailoring.domain.FlowProfile
 import com.eth3rain.customtailoring.domain.FlowRole
 import com.eth3rain.customtailoring.domain.FlowStage
@@ -73,13 +75,15 @@ import com.eth3rain.customtailoring.ui.components.fixAction
 /**
  * 对话流程页：选完照片、通过合规检查之后，量体、制版、试穿、保存都在这里和大模型对话完成。
  * 顶部是阶段条，中间是对话，底部可以发文字、发图片，右侧固定一个「下一步」。
- * 回复下面的数据卡在 [FlowCards] 里。
+ * 回复下面的数据卡在 [FlowCards] 里；制版数据卡和展开图在 [PatternCard]。
+ * [onSketch] 打开勾勒页：用户自己画个大概，再由大模型按图和文字来制版。
  */
 @Composable
 fun FlowScreen(
     recordId: String,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
+    onSketch: () -> Unit,
 ) {
     val vm: FlowViewModel = appViewModel(key = "flow/$recordId") { FlowViewModel(it, recordId) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -89,6 +93,10 @@ fun FlowScreen(
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 4),
     ) { uris -> vm.addFromUris(uris) }
+
+    val onPickImage = {
+        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
 
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         val target = pendingCapture
@@ -152,6 +160,8 @@ fun FlowScreen(
                     onRetry = vm::retry,
                     onAdjust = vm::adjust,
                     onSaveProfile = vm::saveProfile,
+                    onPickImage = onPickImage,
+                    onSketch = onSketch,
                 )
 
                 ChatInputBar(
@@ -163,9 +173,9 @@ fun FlowScreen(
                     leading = {
                         AttachMenu(
                             enabled = !state.busy,
-                            onPick = {
-                                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            },
+                            showSketch = state.stage == FlowStage.PATTERN,
+                            onPick = onPickImage,
+                            onSketch = onSketch,
                             onCapture = {
                                 val target = vm.newCaptureTarget()
                                 pendingCapture = target
@@ -188,9 +198,12 @@ fun FlowScreen(
     }
 }
 
-/** 输入栏左边的附件按钮。相册和拍照收在一个菜单里，把宽度留给输入框。 */
+/**
+ * 输入栏左边的附件按钮。相册、拍照和自己勾勒收在一个菜单里，把宽度留给输入框。
+ * 勾勒是定款式的一种方式，只在制版阶段显示。
+ */
 @Composable
-private fun AttachMenu(enabled: Boolean, onPick: () -> Unit, onCapture: () -> Unit) {
+private fun AttachMenu(enabled: Boolean, showSketch: Boolean, onPick: () -> Unit, onCapture: () -> Unit, onSketch: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, enabled = enabled) {
@@ -213,6 +226,16 @@ private fun AttachMenu(enabled: Boolean, onPick: () -> Unit, onCapture: () -> Un
                     onCapture()
                 },
             )
+            if (showSketch) {
+                DropdownMenuItem(
+                    text = { Text("自己勾勒") },
+                    leadingIcon = { Icon(Icons.Outlined.Draw, contentDescription = null) },
+                    onClick = {
+                        open = false
+                        onSketch()
+                    },
+                )
+            }
         }
     }
 }
@@ -226,6 +249,8 @@ private fun Conversation(
     onRetry: () -> Unit,
     onAdjust: (MeasureId, Double) -> Unit,
     onSaveProfile: () -> Unit,
+    onPickImage: () -> Unit,
+    onSketch: () -> Unit,
 ) {
     val listState = rememberLazyListState()
     val lastUser = state.messages.lastOrNull { it.role == FlowRole.USER }
@@ -241,7 +266,8 @@ private fun Conversation(
     val lastReply = state.messages.lastOrNull { it.role == FlowRole.ASSISTANT && !it.error }?.id
     // 同一种数据卡只完整显示最后一张，之前的收成一行，免得对话被长表格撑满
     val lastMeasurements = state.messages.lastOrNull { it.card?.measurements != null && !it.viaModule }?.id
-    val lastPattern = state.messages.lastOrNull { it.card?.pattern != null }?.id
+    // 制版数据卡显示的是当前最新的制版数据，只留最后给出的那一张
+    val lastPattern = state.messages.lastOrNull { it.card?.pattern != null && !it.viaModule }?.id
     // 资料卡在资料阶段固定挂在最后一条回复下面（模型没给资料卡时也能直接填写），之后只留最后给出的那张
     val lastProfile = if (state.stage == FlowStage.INFO) {
         lastReply
@@ -259,6 +285,9 @@ private fun Conversation(
         onAdjust = onAdjust,
         onRetry = onRetry,
         onSaveProfile = onSaveProfile,
+        patternEditable = state.stage == FlowStage.PATTERN,
+        onPickImage = onPickImage,
+        onSketch = onSketch,
     )
 
     LazyColumn(
@@ -274,7 +303,10 @@ private fun Conversation(
                 // 完整显示的卡片上是当前最新的数据，在卡片上改过的也在这里
                 profileModule = state.profile.takeIf { message.id == lastProfile && message.role == FlowRole.ASSISTANT },
                 measureModule = state.measurements.takeIf { message.id == lastMeasurements },
-                fullPattern = message.id == lastPattern,
+                patternModule = state.pattern.takeIf { message.id == lastPattern && message.role == FlowRole.ASSISTANT },
+                // 定款式的两种方式只挂在制版阶段最后一条回复上
+                patternActions = state.stage == FlowStage.PATTERN && message.id == lastReply,
+                body = state.measurements,
                 context = context,
             )
         }
@@ -289,7 +321,12 @@ private fun MessageItem(
     profileModule: FlowProfile?,
     /** 该完整显示量体数据卡的那条回复拿到当前的量体数据，其它回复拿到 null。 */
     measureModule: BodyMeasurements?,
-    fullPattern: Boolean,
+    /** 该完整显示制版数据卡的那条回复拿到当前的制版数据，其它回复拿到 null。 */
+    patternModule: FlowPattern?,
+    /** 在这条回复上给出定款式的两种方式。 */
+    patternActions: Boolean,
+    /** 当前的量体数据，画展开图用。 */
+    body: BodyMeasurements?,
     context: CardContext,
 ) {
     when (message.role) {
@@ -324,13 +361,16 @@ private fun MessageItem(
             }
             val card = message.card
             val hasCard = card != null && !card.isEmpty
-            if (!message.streaming && !message.error && (hasCard || profileModule != null)) {
+            val hasActions = patternActions && patternModule == null
+            if (!message.streaming && !message.error && (hasCard || profileModule != null || patternModule != null || hasActions)) {
                 Spacer(Modifier.height(8.dp))
                 FlowCardView(
                     card = card ?: FlowCard(),
                     profile = profileModule,
                     measurements = measureModule,
-                    fullPattern = fullPattern,
+                    pattern = patternModule,
+                    body = body,
+                    patternActions = patternActions,
                     // 在量体卡上加减引出的回复不提示「最新结果在下方」：卡片就在它上面
                     collapsed = !message.viaModule,
                     context = context,

@@ -1,7 +1,6 @@
 package com.eth3rain.customtailoring.ui.flow
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -72,8 +72,8 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import com.eth3rain.customtailoring.domain.BodyMeasurements
 import com.eth3rain.customtailoring.domain.FlowCard
+import com.eth3rain.customtailoring.domain.FlowPattern
 import com.eth3rain.customtailoring.domain.FlowProfile
-import com.eth3rain.customtailoring.domain.GarmentDesign
 import com.eth3rain.customtailoring.domain.MeasureEdits
 import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.domain.Sex
@@ -84,7 +84,6 @@ import com.eth3rain.customtailoring.render3d.ViewPreset
 import com.eth3rain.customtailoring.render3d.measurementMarks
 import com.eth3rain.customtailoring.ui.components.BoundNumberField
 import com.eth3rain.customtailoring.ui.components.InfoChip
-import com.eth3rain.customtailoring.ui.components.PatternOverviewCard
 import com.eth3rain.customtailoring.util.Formats
 import kotlinx.coroutines.flow.first
 
@@ -102,6 +101,10 @@ internal class CardContext(
     val measureEditable: Boolean,
     /** 量体卡上的改动同步给模型的进度。 */
     val sync: MeasureSync,
+    /** 制版阶段：可以发参考图、自己勾勒，或者用文字提要求。之后是定下来的结果，只能看。 */
+    val patternEditable: Boolean,
+    val onPickImage: () -> Unit,
+    val onSketch: () -> Unit,
     val onSuggestion: (String) -> Unit,
     val onAdjust: (MeasureId, Double) -> Unit,
     val onRetry: () -> Unit,
@@ -110,15 +113,20 @@ internal class CardContext(
 
 /**
  * 回复附带的结构化数据：有哪项显示哪项。
- * [profile] 和 [measurements] 是当前最新的资料和量体数据，只交给该完整显示的那条回复；
- * 其它回复里的同类数据收成一行。制版数据每轮回复都会带，[fullPattern] 为 false 的是旧结果。
+ * [profile]、[measurements]、[pattern] 是当前最新的资料、量体数据和制版数据，只交给该完整显示的那条回复；
+ * 其它回复里的同类数据收成一行。
+ *
+ * [patternActions] 为 true 的是制版阶段的最后一条回复：在它上面给出定款式的两种方式（发参考图、自己勾勒）。
  */
 @Composable
 internal fun FlowCardView(
     card: FlowCard,
     profile: FlowProfile?,
     measurements: BodyMeasurements?,
-    fullPattern: Boolean,
+    pattern: FlowPattern?,
+    /** 当前的量体数据，展开图按它来画；哪条回复都能拿到。 */
+    body: BodyMeasurements?,
+    patternActions: Boolean,
     collapsed: Boolean,
     context: CardContext,
 ) {
@@ -133,13 +141,14 @@ internal fun FlowCardView(
         } else if (collapsed && card.measurements != null) {
             CollapsedCard("量体数据已更新，最新结果在下方")
         }
-        card.pattern?.let { pattern ->
-            if (fullPattern) {
-                PatternOverviewCard(pattern.toPatternResult())
-                DesignCard(pattern.design)
-            } else {
-                CollapsedCard("制版数据已更新，最新结果在下方")
-            }
+        if (pattern != null) {
+            PatternCard(pattern, body, context, showWays = patternActions)
+        } else if (collapsed && card.pattern != null) {
+            CollapsedCard("制版数据已更新，最新结果在下方")
+        }
+        // 这一轮还没有制版数据：单独给一张制版方式的卡
+        if (patternActions && pattern == null) {
+            PatternWaysCard(onPickImage = context.onPickImage, onSketch = context.onSketch)
         }
         if (card.exports.isNotEmpty()) ExportCard(card.exports)
     }
@@ -147,7 +156,7 @@ internal fun FlowCardView(
 
 /** 对话里的数据卡：统一的圆角底板。[padding] 是内容离四边的距离。 */
 @Composable
-private fun DataCard(padding: Dp = 16.dp, content: @Composable () -> Unit) {
+internal fun DataCard(padding: Dp = 16.dp, content: @Composable () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -168,42 +177,6 @@ private fun CollapsedCard(text: String) {
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(horizontal = 14.dp, vertical = 8.dp),
     )
-}
-
-/** 对话里调整过的设计参数。模型没给的项不显示。 */
-@Composable
-private fun DesignCard(design: GarmentDesign) {
-    val items = listOf(
-        "衣长" to design.lengthCm,
-        "袖长" to design.sleeveLengthCm,
-        "领围" to design.collarCm,
-        "下摆" to design.hemCm,
-        "松量" to design.easeCm,
-    ).mapNotNull { (label, value) -> value?.let { "$label ${Formats.trim(it)} cm" } }
-    if (items.isEmpty()) return
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text("设计调整", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(8.dp))
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items.forEach {
-                    InfoChip(
-                        it,
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                }
-            }
-        }
-    }
 }
 
 // ───────────────────────── 资料卡 ─────────────────────────
@@ -624,7 +597,7 @@ private fun BodyDialog(
  * 按当前主题背景的明暗决定，浅色背景上用深色图标。只能放在 [Dialog] 的内容里调用。
  */
 @Composable
-private fun DialogSystemBars() {
+internal fun DialogSystemBars() {
     val view = LocalView.current
     val darkBackground = MaterialTheme.colorScheme.background.luminance() < 0.5f
     LaunchedEffect(darkBackground) {

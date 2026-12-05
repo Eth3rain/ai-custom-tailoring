@@ -36,9 +36,24 @@ object FlowRules {
         var next = state
         block.profile?.let { next = next.copy(profile = mergeProfile(state.profile, it)) }
         block.measurements?.takeIf { !it.isEmpty }?.let { next = next.copy(measurements = it) }
-        block.pattern?.let { next = next.copy(pattern = it) }
+        block.pattern?.let { next = next.copy(pattern = mergePattern(state.pattern, it)) }
         block.exports?.let { next = next.copy(exports = it) }
         return next
+    }
+
+    /**
+     * 制版数据整份换成新的。款式来源和参考图、勾勒图是应用记下的：
+     * 模型没带这几项时沿用原来的，只按文字调整不会把「照参考图做的」抹掉。
+     */
+    fun mergePattern(old: FlowPattern?, patch: FlowPattern): FlowPattern {
+        val previous = old ?: return patch
+        val spec = patch.spec
+        val keepsOrigin = spec.referencePhotoPaths.isEmpty() &&
+            (spec.source == PatternSource.TEXT || spec.source == previous.spec.source)
+        if (!keepsOrigin) return patch
+        return patch.copy(
+            spec = spec.copy(source = previous.spec.source, referencePhotoPaths = previous.spec.referencePhotoPaths),
+        )
     }
 
     /** 资料只覆盖模型给了的项；确认过一次就一直算确认。 */

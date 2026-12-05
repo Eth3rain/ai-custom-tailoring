@@ -66,6 +66,7 @@ import com.eth3rain.customtailoring.ui.records.RecordDetailScreen
 import com.eth3rain.customtailoring.ui.records.RecordsScreen
 import com.eth3rain.customtailoring.ui.settings.SettingsScreen
 import com.eth3rain.customtailoring.ui.flow.FlowScreen
+import com.eth3rain.customtailoring.ui.flow.SketchScreen
 
 private class TopLevelDestination(
     val route: String,
@@ -196,6 +197,22 @@ fun MainScreen() {
                             recordId = entry.arguments?.getString("recordId").orEmpty(),
                             onBack = ::back,
                             onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                            onSketch = { navController.navigate(Routes.sketch(entry.arguments?.getString("recordId").orEmpty())) },
+                        )
+                    }
+                }
+
+                composable(
+                    route = Routes.SKETCH,
+                    arguments = listOf(navArgument("recordId") { type = NavType.StringType }),
+                ) { entry ->
+                    Page {
+                        // 勾勒页要用对话页的状态机：去对话页在返回栈里的条目那里取同一个实例
+                        val flowEntry = navController.getBackStackEntry(Routes.FLOW)
+                        SketchScreen(
+                            recordId = entry.arguments?.getString("recordId").orEmpty(),
+                            onBack = ::back,
+                            owner = flowEntry,
                         )
                     }
                 }

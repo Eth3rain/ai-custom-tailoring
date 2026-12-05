@@ -2,12 +2,14 @@ package com.eth3rain.customtailoring.flow
 
 import com.eth3rain.customtailoring.domain.FlowEvent
 import com.eth3rain.customtailoring.domain.FlowMessage
+import com.eth3rain.customtailoring.domain.FlowPattern
 import com.eth3rain.customtailoring.domain.FlowProfile
 import com.eth3rain.customtailoring.domain.FlowRequest
 import com.eth3rain.customtailoring.domain.FlowRole
 import com.eth3rain.customtailoring.domain.FlowStage
 import com.eth3rain.customtailoring.domain.FlowState
 import com.eth3rain.customtailoring.domain.Sex
+import com.eth3rain.customtailoring.domain.SizeSpecItem
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -45,5 +47,22 @@ class DemoTailoringGatewayTest {
         assertEquals(FlowStage.MEASURE, block.stage)
         assertNotNull(block.measurements)
         assertTrue("下一步" in block.suggestions)
+    }
+
+    @Test
+    fun `images attached to the message reach the demo script`() = runTest {
+        val pattern = FlowPattern(sizeSpec = listOf(SizeSpecItem("衣长", 72.0)))
+        val request = FlowRequest(
+            state = FlowState(stage = FlowStage.PATTERN, pattern = pattern),
+            photos = emptyList(),
+            history = emptyList(),
+            message = FlowMessage(0, FlowRole.USER, "就按照图片上的效果来", imagePaths = listOf("/photos/ref.jpg")),
+        )
+
+        val events = DemoTailoringGateway().chat(request).toList()
+
+        val text = events.filterIsInstance<FlowEvent.Token>().joinToString("") { it.text }
+        assertTrue(text.startsWith("收到参考图"))
+        assertNotNull(events.filterIsInstance<FlowEvent.Block>().single().block.pattern)
     }
 }

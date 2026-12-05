@@ -109,17 +109,41 @@ enum class Fabric(val label: String, val drape: Double, val weight: Double) {
     BLEND("混纺", 0.50, 0.50),
 }
 
+/** 款式是怎么定下来的。 */
 @Serializable
 enum class PatternSource(val label: String) {
     /** 旧版本的做法，现在不再提供，只为读出以前存的记录而保留。 */
     AI_DESIGN("AI 自主设计"),
-    REFERENCE("参考款式示例"),
+    /** 用户发来一张参考图，由大模型分析图片里的衣物数据。 */
+    REFERENCE("参考款式样例"),
+    /** 用户自己在手机上勾勒了大致的线条。 */
+    SKETCH("自行勾勒"),
+    /** 用户在对话里用文字说明要求。 */
+    TEXT("文字要求"),
+}
+
+/** 袖子的长短。 */
+@Serializable
+enum class SleeveType(val label: String) {
+    LONG("长袖"),
+    SHORT("短袖"),
+    SLEEVELESS("无袖"),
+}
+
+/** 领子的样式。 */
+@Serializable
+enum class CollarType(val label: String) {
+    TURNDOWN("翻领"),
+    STAND("立领"),
+    ROUND("圆领"),
+    VNECK("V 领"),
+    NONE("无领"),
 }
 
 /** 一件衣服的品类、风格、面料等，是制版的输入。 */
 @Serializable
 data class PatternSpec(
-    val source: PatternSource = PatternSource.AI_DESIGN,
+    val source: PatternSource = PatternSource.TEXT,
     val category: GarmentCategory = GarmentCategory.SHIRT,
     val style: Style = Style.CASUAL,
     val fabric: Fabric = Fabric.COTTON,
@@ -127,7 +151,7 @@ data class PatternSpec(
     /** ARGB 颜色，Long 以免 32 位溢出。 */
     val colorArgb: Long = 0xFF2F5D8A,
     val description: String = "",
-    /** 款式参考图的应用内路径。 */
+    /** 款式参考图或勾勒图的应用内路径，由应用记下。 */
     val referencePhotoPaths: List<String> = emptyList(),
 )
 

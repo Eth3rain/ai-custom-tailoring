@@ -1,5 +1,7 @@
 package com.eth3rain.customtailoring.flow
 
+import com.eth3rain.customtailoring.domain.CollarType
+import com.eth3rain.customtailoring.domain.Fit
 import com.eth3rain.customtailoring.domain.FlowProfile
 import com.eth3rain.customtailoring.domain.FlowRequest
 import com.eth3rain.customtailoring.domain.FlowStage
@@ -8,6 +10,8 @@ import com.eth3rain.customtailoring.domain.GarmentCategory
 import com.eth3rain.customtailoring.domain.GarmentDesign
 import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.domain.Sex
+import com.eth3rain.customtailoring.domain.SleeveType
+import com.eth3rain.customtailoring.domain.sketchMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -307,5 +311,60 @@ class DemoFlowTest {
 
         assertEquals("SLEEVE", ValueEdit.parse("袖长改成 58", names)!!.key)
         assertEquals("SLEEVE_WIDTH", ValueEdit.parse("袖 30", names)!!.key)
+    }
+
+    // ───────────────────────── 参考图与勾勒 ─────────────────────────
+
+    @Test
+    fun `a reference image starts a new version, taking the category from the words that came with it`() {
+        val asIs = DemoFlow.reply(state(FlowStage.PATTERN), "就按照图片上的效果来", images = 1)
+        assertEquals(GarmentCategory.SHIRT, asIs.block?.pattern?.spec?.category)
+        assertTrue(asIs.text.startsWith("收到参考图"))
+        assertNull(asIs.block?.stage)
+        assertTrue(asIs.block?.pattern?.sizeSpec?.isNotEmpty() == true)
+
+        val coat = DemoFlow.reply(state(FlowStage.PATTERN), "就照图片上的效果来，做成大衣", images = 1)
+        assertEquals(GarmentCategory.COAT, coat.block?.pattern?.spec?.category)
+    }
+
+    @Test
+    fun `a sketch is recognised by its message and uses the category and wishes sent with it`() {
+        val reply = DemoFlow.reply(state(FlowStage.PATTERN), sketchMessage(GarmentCategory.DRESS, "宽松一点"), images = 1)
+
+        assertTrue(reply.text.startsWith("收到你的勾勒"))
+        val pattern = reply.block?.pattern
+        assertEquals(GarmentCategory.DRESS, pattern?.spec?.category)
+        assertEquals(Fit.LOOSE, pattern?.spec?.fit)
+        assertTrue(pattern?.notes?.isNotEmpty() == true)
+    }
+
+    @Test
+    fun `sleeve collar and fit can be changed by talking, and the size spec follows the fit`() {
+        val before = state(FlowStage.PATTERN).pattern!!
+
+        val loose = requireNotNull(DemoFlow.reply(state(FlowStage.PATTERN), "宽松一点").block?.pattern)
+        assertEquals(Fit.LOOSE, loose.spec.fit)
+        assertEquals(GarmentCategory.SHIRT, loose.spec.category)
+        assertTrue(loose.sizeSpec.first { it.name == "胸围" }.valueCm > before.sizeSpec.first { it.name == "胸围" }.valueCm)
+
+        val short = requireNotNull(DemoFlow.reply(state(FlowStage.PATTERN), "换成短袖").block?.pattern)
+        assertEquals(SleeveType.SHORT, short.design.sleeveType)
+        val stand = requireNotNull(DemoFlow.reply(state(FlowStage.PATTERN), "立领").block?.pattern)
+        assertEquals(CollarType.STAND, stand.design.collarType)
+
+        // 没说到的项保持原样
+        assertNull(short.design.collarType)
+        assertNull(short.design.lengthCm)
+        assertEquals(before.sizeSpec, short.sizeSpec)
+    }
+
+    @Test
+    fun `a number set in the conversation survives a later change of category`() {
+        val shortened = requireNotNull(DemoFlow.reply(state(FlowStage.PATTERN), "袖长改成 50").block?.pattern)
+        val coat = requireNotNull(DemoFlow.reply(state(FlowStage.PATTERN).copy(pattern = shortened), "换成大衣").block?.pattern)
+
+        assertEquals(GarmentCategory.COAT, coat.spec.category)
+        assertEquals(50.0, coat.design.sleeveLengthCm!!, 1e-6)
+        assertEquals(50.0, coat.sizeSpec.first { it.name == "袖长" }.valueCm, 1e-6)
     }
 }

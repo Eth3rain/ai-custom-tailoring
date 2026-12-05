@@ -1,18 +1,21 @@
 package com.eth3rain.customtailoring.flow
 
 import com.eth3rain.customtailoring.domain.Anthropometry
+import com.eth3rain.customtailoring.domain.CollarType
 import com.eth3rain.customtailoring.domain.BodyMeasurements
 import com.eth3rain.customtailoring.domain.FlowBlock
 import com.eth3rain.customtailoring.domain.FlowPattern
 import com.eth3rain.customtailoring.domain.FlowProfile
 import com.eth3rain.customtailoring.domain.FlowRules
 import com.eth3rain.customtailoring.domain.FlowStage
+import com.eth3rain.customtailoring.domain.Fit
 import com.eth3rain.customtailoring.domain.FlowState
 import com.eth3rain.customtailoring.domain.GarmentCategory
 import com.eth3rain.customtailoring.domain.GarmentDesign
 import com.eth3rain.customtailoring.domain.MeasureId
-import com.eth3rain.customtailoring.domain.PatternSource
 import com.eth3rain.customtailoring.domain.PatternSpec
+import com.eth3rain.customtailoring.domain.SizeSpecItem
+import com.eth3rain.customtailoring.domain.SleeveType
 import com.eth3rain.customtailoring.domain.Sex
 import com.eth3rain.customtailoring.engine.PatternMath
 import com.eth3rain.customtailoring.util.Formats
@@ -32,7 +35,8 @@ object DemoFlow {
 
     private const val ADVANCE = "下一步"
 
-    fun reply(state: FlowState, text: String, blocked: String? = null): Reply {
+    /** [images] 是这一句带了几张图（参考图或勾勒图）。 */
+    fun reply(state: FlowState, text: String, blocked: String? = null, images: Int = 0): Reply {
         if (blocked != null) {
             return Reply(
                 "好的，我们还在「${state.stage.label}」这一步。先把这一步的事情做完，准备好了对我说「$ADVANCE」。",
@@ -44,7 +48,7 @@ object DemoFlow {
         return when (state.stage) {
             FlowStage.INFO -> info(state.profile, text, wantsAdvance)
             FlowStage.MEASURE -> measure(state, text, wantsAdvance)
-            FlowStage.PATTERN -> pattern(state, text, wantsAdvance)
+            FlowStage.PATTERN -> pattern(state, text, wantsAdvance, images)
             FlowStage.TRYON -> tryOn(state, text, wantsAdvance)
             FlowStage.DONE -> Reply(
                 if (wantsAdvance) "已经是最后一步了。选一种格式保存吧。" else "全部完成。可以保存为 JSON、CSV、PNG 或 PDF。",
@@ -111,8 +115,9 @@ object DemoFlow {
             val demo = demoPattern(measurements, sexOf(state.profile))
             return Reply(
                 "接下来是制版。有两种方式：发一张参考图，告诉我「就照图片上的效果来」，我会从图里分析衣物数据；" +
-                    "或者自己勾一笔大概的线条，再说说要什么品类和要求。当然也可以直接用文字告诉我。\n\n" +
-                    "我先按${demo.spec.category.label}出了一版（演示数据），制版数据在下面的卡片里。想改哪里告诉我，满意就说「$ADVANCE」去试穿。",
+                    "或者点「自己勾勒」，画个大概再说要什么。直接用文字告诉我也可以。\n\n" +
+                    "我先按${demo.spec.category.label}出了一版（演示数据），制版数据在下面的卡片里，" +
+                    "展开图是按你的量体数据画的基础版型示意。想改哪里告诉我，满意就说「$ADVANCE」去试穿。",
                 FlowBlock(stage = FlowStage.PATTERN, pattern = demo),
                 listOf("换成西装外套", "衣长加长 3 厘米", ADVANCE),
             )
@@ -143,7 +148,7 @@ object DemoFlow {
 
     // ─────────────────────────────── 制版 ───────────────────────────────
 
-    private fun pattern(state: FlowState, text: String, wantsAdvance: Boolean): Reply {
+    private fun pattern(state: FlowState, text: String, wantsAdvance: Boolean, images: Int): Reply {
         val current = state.pattern ?: return Reply("还没有制版数据，对我说「$ADVANCE」之前我们先完成量体。", null, listOf(ADVANCE))
         val measurements = state.measurements ?: demoMeasurements(state.profile)
         if (wantsAdvance) {
@@ -154,21 +159,28 @@ object DemoFlow {
                 listOf("袖子剪短 2 厘米", "换个颜色", ADVANCE),
             )
         }
-        val category = categoryIn(text)
-        val edited: FlowPattern? = when {
-            category != null -> current.copy(
-                spec = current.spec.copy(category = category),
-                sizeSpec = PatternMath.sizeSpec(measurements, sexOf(state.profile), current.spec.copy(category = category)),
-                suggestedSize = PatternMath.suggestedSize(measurements, sexOf(state.profile), category),
+        if (images > 0) {
+            // 带了参考图或勾勒图。演示模式下不会真的看图：品类和要求从文字里认，认不出就沿用现在的
+            val sketch = "勾勒" in text
+            val next = restyle(current, measurements, sexOf(state.profile), text) ?: current
+            return Reply(
+                (if (sketch) "收到你的勾勒。演示模式下我不会真的识别线条，" else "收到参考图。演示模式下我不会真的分析图片，") +
+                    "先按${next.spec.category.label}出了一版（演示数据），制版数据在下面的卡片里。" +
+                    "想改哪里直接说，满意就说「$ADVANCE」去试穿。",
+                FlowBlock(pattern = next),
+                listOf("宽松一点", "换个颜色", ADVANCE),
             )
-
-            "颜色" in text -> current.copy(spec = current.spec.copy(colorArgb = nextColor(current.spec.colorArgb)))
-
-            else -> editDesign(current, text)
+        }
+        val category = categoryIn(text)
+        val recolored = "颜色" in text
+        val edited = if (recolored) {
+            current.copy(spec = current.spec.copy(colorArgb = nextColor(current.spec.colorArgb)))
+        } else {
+            restyle(current, measurements, sexOf(state.profile), text)
         }
         return if (edited == null || edited == current) {
             Reply(
-                "现在在制版这一步。可以发参考图、自己勾勒，或者直接告诉我要求，比如「换成西装外套」「袖长改成 58」「换个颜色」。满意就说「$ADVANCE」。",
+                "现在在制版这一步。可以发参考图、自己勾勒，或者直接告诉我要求，比如「换成西装外套」「短袖」「宽松一点」「袖长改成 58」。满意就说「$ADVANCE」。",
                 null,
                 listOf("换成大衣", "换个颜色", ADVANCE),
             )
@@ -176,8 +188,8 @@ object DemoFlow {
             Reply(
                 when {
                     category != null -> "已经换成${category.label}，制版数据更新了。还要调整吗？满意就说「$ADVANCE」。"
-                    "颜色" in text -> "换了一个颜色。喜欢吗？还想改哪里？满意就说「$ADVANCE」。"
-                    else -> "制版数据更新了，试穿时也会按新的数据来。还要调整吗？满意就说「$ADVANCE」。"
+                    recolored -> "换了一个颜色。喜欢吗？还想改哪里？满意就说「$ADVANCE」。"
+                    else -> "制版数据更新了，展开图和试穿也会按新的来。还要调整吗？满意就说「$ADVANCE」。"
                 },
                 FlowBlock(pattern = edited),
                 listOf(ADVANCE),
@@ -197,7 +209,7 @@ object DemoFlow {
         val current = state.pattern ?: return Reply("还没有制版数据。", null, listOf(ADVANCE))
         val edited = when {
             "颜色" in text -> current.copy(spec = current.spec.copy(colorArgb = nextColor(current.spec.colorArgb)))
-            else -> editDesign(current, text)
+            else -> restyle(current, state.measurements ?: demoMeasurements(state.profile), sexOf(state.profile), text)
         }
         return if (edited == null || edited == current) {
             Reply(
@@ -256,10 +268,10 @@ object DemoFlow {
     }
 
     /**
-     * 按量体数据出一版衬衫（演示）。设计参数一开始是空的，用户在对话里调整后才记下来。
+     * 按量体数据出一版衬衫（演示），款式算作用文字定的。设计参数一开始是空的，用户在对话里调整后才记下来。
      */
     fun demoPattern(measurements: BodyMeasurements, sex: Sex, category: GarmentCategory = GarmentCategory.SHIRT): FlowPattern {
-        val spec = PatternSpec(source = PatternSource.REFERENCE, category = category)
+        val spec = PatternSpec(category = category)
         return FlowPattern(
             spec = spec,
             sizeSpec = PatternMath.sizeSpec(measurements, sex, spec),
@@ -282,6 +294,57 @@ object DemoFlow {
         "上衣" in text -> GarmentCategory.BLOUSE
         else -> null
     }
+
+    private fun fitIn(text: String): Fit? = when {
+        "宽松" in text -> Fit.LOOSE
+        "修身" in text || "紧身" in text -> Fit.SLIM
+        "标准" in text || "合身" in text -> Fit.REGULAR
+        else -> null
+    }
+
+    private fun sleeveIn(text: String): SleeveType? = when {
+        "无袖" in text -> SleeveType.SLEEVELESS
+        "短袖" in text -> SleeveType.SHORT
+        "长袖" in text -> SleeveType.LONG
+        else -> null
+    }
+
+    private fun collarIn(text: String): CollarType? = when {
+        "立领" in text -> CollarType.STAND
+        "翻领" in text || "衬衫领" in text -> CollarType.TURNDOWN
+        "圆领" in text -> CollarType.ROUND
+        "v领" in text.lowercase() -> CollarType.VNECK
+        "无领" in text -> CollarType.NONE
+        else -> null
+    }
+
+    /**
+     * 按一句话改款式：品类、版型、袖型、领型，以及带数字的设计参数（「袖长改成 58」）。改不了时返回 null。
+     * 换了品类或版型，成品规格表按新的重算，对话里调过的数字再写回去。
+     */
+    private fun restyle(pattern: FlowPattern, measurements: BodyMeasurements, sex: Sex, text: String): FlowPattern? {
+        val category = categoryIn(text)
+        val fit = fitIn(text)
+        val sleeveType = sleeveIn(text)
+        val collarType = collarIn(text)
+        val edited = editDesign(pattern, text)
+        if (category == null && fit == null && sleeveType == null && collarType == null) return edited
+        val base = edited ?: pattern
+        val spec = base.spec.copy(category = category ?: base.spec.category, fit = fit ?: base.spec.fit)
+        val design = base.design.copy(sleeveType = sleeveType ?: base.design.sleeveType, collarType = collarType ?: base.design.collarType)
+        val resized = category != null || fit != null
+        return base.copy(
+            spec = spec,
+            design = design,
+            sizeSpec = if (resized) withDesignRows(PatternMath.sizeSpec(measurements, sex, spec), design) else base.sizeSpec,
+            suggestedSize = if (category != null) PatternMath.suggestedSize(measurements, sex, spec.category) else base.suggestedSize,
+            notes = if (resized) PatternMath.notes(measurements, sex, spec) else base.notes,
+        )
+    }
+
+    /** 成品规格表里和设计参数同名的行，写成对话里调过的值，卡片上两处数字才对得上。 */
+    private fun withDesignRows(sizeSpec: List<SizeSpecItem>, design: GarmentDesign): List<SizeSpecItem> =
+        sizeSpec.map { item -> ROW_KEYS[item.name]?.let { design.value(it) }?.let { item.copy(valueCm = it) } ?: item }
 
     /** 量体项目在对话里的叫法：叫法 → 项目名。 */
     val MEASURE_NAMES: Map<String, String> = MeasureId.entries.associate { it.label to it.name }
@@ -311,13 +374,9 @@ object DemoFlow {
     }
 
     /** 规格表里和设计参数同名的那一行。 */
-    private fun specNameOf(key: String): String? = when (key) {
-        "SLEEVE" -> "袖长"
-        "LENGTH" -> "衣长"
-        "COLLAR" -> "领围"
-        "HEM" -> "下摆"
-        else -> null
-    }
+    private val ROW_KEYS = mapOf("袖长" to "SLEEVE", "衣长" to "LENGTH", "领围" to "COLLAR", "下摆" to "HEM")
+
+    private fun specNameOf(key: String): String? = ROW_KEYS.entries.firstOrNull { it.value == key }?.key
 
     private fun GarmentDesign.value(key: String): Double? = when (key) {
         "SLEEVE" -> sleeveLengthCm
