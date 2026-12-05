@@ -91,7 +91,9 @@ class DemoFlowTest {
         val blank = FlowProfile()
         val opening = DemoFlow.reply(state(profile = blank), FlowRequest.OPENING)
 
-        assertNull(opening.block)
+        // 回复带一张空的资料卡，用户可以直接在卡片上填写
+        assertEquals(FlowProfile(), opening.block?.profile)
+        assertNull(opening.block?.stage)
         assertTrue(opening.text.contains("性别、身高、体重"))
 
         val reported = DemoFlow.reply(state(profile = blank), "男，170 厘米，65 公斤")
@@ -111,10 +113,10 @@ class DemoFlowTest {
             both.block?.profile,
         )
 
-        // 还缺性别：继续问，不给确认
+        // 还缺性别：继续问。资料卡照样给（方便直接填写），但不给确认
         val still = DemoFlow.reply(state(profile = partial), "体重 52 公斤")
 
-        assertNull(still.block)
+        assertEquals(partial.copy(weightKg = 52.0), still.block?.profile)
         assertTrue(still.text.contains("性别"))
     }
 
@@ -149,6 +151,22 @@ class DemoFlowTest {
         assertTrue(pattern!!.sizeSpec.isNotEmpty())
         // 还没在对话里调过，设计参数是空的
         assertEquals(GarmentDesign(), pattern.design)
+    }
+
+    @Test
+    fun `a change made on the measurement card is already applied, so the reply just confirms it`() {
+        val one = DemoFlow.demoMeasurements(confirmed).set(MeasureId.SHOULDER, 44.5)
+        val single = DemoFlow.reply(state(FlowStage.MEASURE).copy(measurements = one), "调整量体数据：肩宽 44.5 厘米")
+
+        assertTrue(single.text.startsWith("好的，肩宽就按 44.5 cm。"))
+        assertEquals(one, single.block?.measurements)
+        assertNull(single.block?.stage)
+
+        val two = one.set(MeasureId.WAIST, 78.0)
+        val several = DemoFlow.reply(state(FlowStage.MEASURE).copy(measurements = two), "调整量体数据：肩宽 44.5 厘米、腰围 78 厘米")
+
+        assertTrue(several.text.startsWith("已更新：肩宽 44.5 cm、腰围 78.0 cm。"))
+        assertEquals(two, several.block?.measurements)
     }
 
     // ─────────────────────────────── 制版与试穿 ───────────────────────────────
@@ -258,6 +276,19 @@ class DemoFlowTest {
         assertEquals("WAIST", sub.key)
         assertEquals(78.0, sub.applyTo(80.0), 0.0)
         assertEquals(0.0, sub.applyTo(1.0), 0.0)
+    }
+
+    @Test
+    fun `several changes in one sentence are all picked up, in order`() {
+        val names = measureNames + ("身高" to "HEIGHT")
+        val edits = ValueEdit.parseAll("肩宽 44，腰围减小 2 厘米，身高175", names)
+
+        assertEquals(listOf("SHOULDER", "WAIST", "HEIGHT"), edits.map { it.key })
+        assertEquals(listOf(44.0, 98.0, 175.0), edits.map { it.applyTo(100.0) })
+
+        // 只要第一处时和以前一样
+        assertEquals("SHOULDER", ValueEdit.parse("肩宽 44，腰围减小 2 厘米", names)!!.key)
+        assertTrue(ValueEdit.parseAll("好看", names).isEmpty())
     }
 
     @Test

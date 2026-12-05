@@ -37,7 +37,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,13 +51,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eth3rain.customtailoring.data.local.PhotoStore
+import com.eth3rain.customtailoring.domain.BodyMeasurements
 import com.eth3rain.customtailoring.domain.FlowCard
 import com.eth3rain.customtailoring.domain.FlowMessage
 import com.eth3rain.customtailoring.domain.FlowProfile
 import com.eth3rain.customtailoring.domain.FlowRole
 import com.eth3rain.customtailoring.domain.FlowStage
-import com.eth3rain.customtailoring.domain.GarmentDesign
-import com.eth3rain.customtailoring.domain.Sex
+import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.ui.appViewModel
 import com.eth3rain.customtailoring.ui.components.BackTopBar
 import com.eth3rain.customtailoring.ui.components.ChatBubble
@@ -67,17 +66,14 @@ import com.eth3rain.customtailoring.ui.components.ChatSuggestionChip
 import com.eth3rain.customtailoring.ui.components.EmptyState
 import com.eth3rain.customtailoring.ui.components.EngineBadge
 import com.eth3rain.customtailoring.ui.components.ErrorNotice
-import com.eth3rain.customtailoring.ui.components.InfoChip
-import com.eth3rain.customtailoring.ui.components.MeasurementCard
-import com.eth3rain.customtailoring.ui.components.PatternOverviewCard
 import com.eth3rain.customtailoring.ui.components.PhotoGrid
 import com.eth3rain.customtailoring.ui.components.actionLabel
 import com.eth3rain.customtailoring.ui.components.fixAction
-import com.eth3rain.customtailoring.util.Formats
 
 /**
  * 对话流程页：选完照片、通过合规检查之后，量体、制版、试穿、保存都在这里和大模型对话完成。
  * 顶部是阶段条，中间是对话，底部可以发文字、发图片，右侧固定一个「下一步」。
+ * 回复下面的数据卡在 [FlowCards] 里。
  */
 @Composable
 fun FlowScreen(
@@ -149,7 +145,14 @@ fun FlowScreen(
                     }
                 }
 
-                Conversation(state, modifier = Modifier.weight(1f), onSuggestion = vm::send, onRetry = vm::retry)
+                Conversation(
+                    state = state,
+                    modifier = Modifier.weight(1f),
+                    onSuggestion = vm::send,
+                    onRetry = vm::retry,
+                    onAdjust = vm::adjust,
+                    onSaveProfile = vm::saveProfile,
+                )
 
                 ChatInputBar(
                     value = state.input,
@@ -214,23 +217,49 @@ private fun AttachMenu(enabled: Boolean, onPick: () -> Unit, onCapture: () -> Un
     }
 }
 
-/** 对话列表：有新消息时滚到底。 */
+/** 对话列表。进入页面时滚到最后一条；用户发了消息也滚到最后一条，看得到模型的回复。 */
 @Composable
 private fun Conversation(
     state: FlowUiState,
     modifier: Modifier = Modifier,
     onSuggestion: (String) -> Unit,
     onRetry: () -> Unit,
+    onAdjust: (MeasureId, Double) -> Unit,
+    onSaveProfile: () -> Unit,
 ) {
     val listState = rememberLazyListState()
+    val lastUser = state.messages.lastOrNull { it.role == FlowRole.USER }
+    var arrived by remember { mutableStateOf(false) }
     LaunchedEffect(state.messages.size, state.busy) {
-        if (state.messages.isNotEmpty()) listState.animateScrollToItem(state.messages.lastIndex)
+        if (state.messages.isEmpty()) return@LaunchedEffect
+        // 在量体卡上加减引出的那一轮不滚，正在调整的卡片留在原处；刚进入页面时不受这条限制
+        if (!arrived || lastUser?.viaModule != true) listState.animateScrollToItem(state.messages.lastIndex)
+        arrived = true
     }
+
     // 快捷回复只显示在最后一条模型回复下面
     val lastReply = state.messages.lastOrNull { it.role == FlowRole.ASSISTANT && !it.error }?.id
     // 同一种数据卡只完整显示最后一张，之前的收成一行，免得对话被长表格撑满
-    val lastMeasurements = state.messages.lastOrNull { it.card?.measurements != null }?.id
+    val lastMeasurements = state.messages.lastOrNull { it.card?.measurements != null && !it.viaModule }?.id
     val lastPattern = state.messages.lastOrNull { it.card?.pattern != null }?.id
+    // 资料卡在资料阶段固定挂在最后一条回复下面（模型没给资料卡时也能直接填写），之后只留最后给出的那张
+    val lastProfile = if (state.stage == FlowStage.INFO) {
+        lastReply
+    } else {
+        state.messages.lastOrNull { it.card?.profile != null && !it.viaModule }?.id
+    }
+
+    val context = CardContext(
+        profile = state.profile,
+        userProfile = state.userProfile,
+        profileEditable = state.stage == FlowStage.INFO,
+        measureEditable = state.stage == FlowStage.MEASURE,
+        sync = state.measureSync,
+        onSuggestion = onSuggestion,
+        onAdjust = onAdjust,
+        onRetry = onRetry,
+        onSaveProfile = onSaveProfile,
+    )
 
     LazyColumn(
         state = listState,
@@ -242,10 +271,11 @@ private fun Conversation(
             MessageItem(
                 message = message,
                 withSuggestions = !state.busy && message.id == lastReply,
-                fullMeasurements = message.id == lastMeasurements,
+                // 完整显示的卡片上是当前最新的数据，在卡片上改过的也在这里
+                profileModule = state.profile.takeIf { message.id == lastProfile && message.role == FlowRole.ASSISTANT },
+                measureModule = state.measurements.takeIf { message.id == lastMeasurements },
                 fullPattern = message.id == lastPattern,
-                onSuggestion = onSuggestion,
-                onRetry = onRetry,
+                context = context,
             )
         }
     }
@@ -255,10 +285,12 @@ private fun Conversation(
 private fun MessageItem(
     message: FlowMessage,
     withSuggestions: Boolean,
-    fullMeasurements: Boolean,
+    /** 该完整显示资料卡的那条回复拿到当前的资料，其它回复拿到 null。 */
+    profileModule: FlowProfile?,
+    /** 该完整显示量体数据卡的那条回复拿到当前的量体数据，其它回复拿到 null。 */
+    measureModule: BodyMeasurements?,
     fullPattern: Boolean,
-    onSuggestion: (String) -> Unit,
-    onRetry: () -> Unit,
+    context: CardContext,
 ) {
     when (message.role) {
         FlowRole.NOTICE -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -291,13 +323,22 @@ private fun MessageItem(
                 )
             }
             val card = message.card
-            if (!message.streaming && !message.error && card != null && !card.isEmpty) {
+            val hasCard = card != null && !card.isEmpty
+            if (!message.streaming && !message.error && (hasCard || profileModule != null)) {
                 Spacer(Modifier.height(8.dp))
-                FlowCardView(card, fullMeasurements, fullPattern, onSuggestion = onSuggestion)
+                FlowCardView(
+                    card = card ?: FlowCard(),
+                    profile = profileModule,
+                    measurements = measureModule,
+                    fullPattern = fullPattern,
+                    // 在量体卡上加减引出的回复不提示「最新结果在下方」：卡片就在它上面
+                    collapsed = !message.viaModule,
+                    context = context,
+                )
             }
             if (message.error) {
                 Spacer(Modifier.height(6.dp))
-                OutlinedButton(onClick = onRetry) { Text("重试") }
+                OutlinedButton(onClick = context.onRetry) { Text("重试") }
             }
             if (withSuggestions && message.suggestions.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
@@ -308,173 +349,12 @@ private fun MessageItem(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     message.suggestions.forEach { suggestion ->
-                        ChatSuggestionChip(suggestion, onClick = { onSuggestion(suggestion) })
+                        ChatSuggestionChip(suggestion, onClick = { context.onSuggestion(suggestion) })
                     }
                 }
             }
         }
     }
-}
-
-/**
- * 回复附带的结构化数据：有哪项显示哪项。
- * 量体和制版的数据卡每轮回复都会带，[fullMeasurements] 和 [fullPattern] 为 false 的是旧结果，只收成一行。
- */
-@Composable
-private fun FlowCardView(
-    card: FlowCard,
-    fullMeasurements: Boolean,
-    fullPattern: Boolean,
-    onSuggestion: (String) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        card.profile?.let { ProfileCard(it, onSuggestion = onSuggestion) }
-        card.measurements?.let {
-            if (fullMeasurements) MeasurementCard(it) else CollapsedCard("量体数据已更新，最新结果在下方")
-        }
-        card.pattern?.let { pattern ->
-            if (fullPattern) {
-                PatternOverviewCard(pattern.toPatternResult())
-                DesignCard(pattern.design)
-            } else {
-                CollapsedCard("制版数据已更新，最新结果在下方")
-            }
-        }
-        if (card.exports.isNotEmpty()) ExportCard(card.exports)
-    }
-}
-
-@Composable
-private fun CollapsedCard(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier
-            .clip(MaterialTheme.shapes.extraLarge)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    )
-}
-
-/** 对话里调整过的设计参数。模型没给的项不显示。 */
-@Composable
-private fun DesignCard(design: GarmentDesign) {
-    val items = listOf(
-        "衣长" to design.lengthCm,
-        "袖长" to design.sleeveLengthCm,
-        "领围" to design.collarCm,
-        "下摆" to design.hemCm,
-        "松量" to design.easeCm,
-    ).mapNotNull { (label, value) -> value?.let { "$label ${Formats.trim(it)} cm" } }
-    if (items.isEmpty()) return
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text("设计调整", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(8.dp))
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items.forEach {
-                    InfoChip(
-                        it,
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** 资料卡：性别、身高、体重，以及有没有确认。 */
-@Composable
-private fun ProfileCard(profile: FlowProfile, onSuggestion: (String) -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("个人资料", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                InfoChip(
-                    text = if (profile.confirmed) "已确认" else "待确认",
-                    containerColor = if (profile.confirmed) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                ProfileStat("性别", if (profile.sex == Sex.UNSPECIFIED) "—" else profile.sex.label)
-                ProfileStat("身高", profile.heightCm?.let { Formats.cm(it) } ?: "—")
-                ProfileStat("体重", profile.weightKg?.let { Formats.kg(it) } ?: "—")
-                profile.age?.let { ProfileStat("年龄", "$it 岁") }
-            }
-            if (!profile.confirmed && profile.complete) {
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onSuggestion("采用这组数据") }, modifier = Modifier.weight(1f)) {
-                        Text("采用这组数据", maxLines = 1)
-                    }
-                    OutlinedButton(onClick = { onSuggestion("我来改") }, modifier = Modifier.weight(1f)) {
-                        Text("我来改", maxLines = 1)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProfileStat(label: String, value: String) {
-    Column {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(2.dp))
-        Text(value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-    }
-}
-
-/** 完成后可以保存的格式。 */
-@Composable
-private fun ExportCard(exports: List<String>) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Text("可以保存为", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(10.dp))
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                exports.forEach { format ->
-                    InfoChip(formatLabel(format), containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
-                }
-            }
-        }
-    }
-}
-
-private fun formatLabel(format: String): String = when (format.lowercase()) {
-    "json" -> "JSON 数据文件"
-    "csv" -> "CSV 数据表格"
-    "png" -> "PNG 效果图"
-    "pdf" -> "PDF 汇总报告"
-    else -> format.uppercase()
 }
 
 /** 顶部的阶段条：资料 · 量体 · 制版 · 试穿 · 保存。 */

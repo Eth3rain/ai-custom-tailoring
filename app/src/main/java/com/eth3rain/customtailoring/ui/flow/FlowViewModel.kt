@@ -19,15 +19,37 @@ import com.eth3rain.customtailoring.domain.FlowStage
 import com.eth3rain.customtailoring.domain.FlowState
 import com.eth3rain.customtailoring.domain.FlowPattern
 import com.eth3rain.customtailoring.domain.FlowRules
-import com.eth3rain.customtailoring.flow.TailoringRouter
+import com.eth3rain.customtailoring.domain.MeasureEdits
+import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.domain.TailoringGateway
+import com.eth3rain.customtailoring.domain.UserProfile
+import com.eth3rain.customtailoring.flow.TailoringRouter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/** 量体数据卡上的改动同步给大模型的进度。 */
+enum class MeasureSync {
+    /** 没有要同步的改动。 */
+    NONE,
+
+    /** 刚改过。停手片刻后合并成一句话发给模型。 */
+    PENDING,
+
+    /** 已经发给模型，等它回复。 */
+    SYNCING,
+
+    /** 模型已经按新的数据回复。 */
+    SYNCED,
+
+    /** 这一轮出错或没有模型可用，改动还没有告诉模型。 */
+    FAILED,
+}
 
 data class FlowUiState(
     val loaded: Boolean = false,
@@ -46,6 +68,9 @@ data class FlowUiState(
     val usedDemo: Boolean = false,
     val unavailableReason: String? = null,
     val unavailableAction: EngineAction? = null,
+    /** 「我的 → 个人资料」里现在的内容，用来判断对话里确认的资料存没存进去。 */
+    val userProfile: UserProfile = UserProfile(),
+    val measureSync: MeasureSync = MeasureSync.NONE,
 ) {
     /** 存进记录、发给模型的状态：不带出错的提示，也不带还在输出中的那一条。 */
     fun toFlowState(): FlowState = FlowState(
@@ -82,6 +107,15 @@ class FlowViewModel(
     /** 最近一次发出去的用户消息，出错时用它重试。 */
     private var lastUser: FlowMessage? = null
 
+    /** 量体卡上改过、还没告诉模型的项：项 → 用户改成的值。按改动的先后排列。 */
+    private val unsent = LinkedHashMap<MeasureId, Double>()
+
+    /** 已经告诉模型、还没得到回复的那几项。模型回数据时以它们为准，直到这一轮成功结束。 */
+    private val told = LinkedHashMap<MeasureId, Double>()
+
+    /** 停手片刻后再把改动告诉模型；连着按几下只算一轮。 */
+    private var syncJob: Job? = null
+
     init {
         viewModelScope.launch { load() }
     }
@@ -105,6 +139,7 @@ class FlowViewModel(
                 measurements = saved?.measurements,
                 pattern = saved?.pattern,
                 exports = saved?.exports.orEmpty(),
+                userProfile = container.profile.current(),
             )
             deliver(FlowMessage(nextId++, FlowRole.USER, FlowRequest.OPENING))
         } else {
@@ -119,6 +154,7 @@ class FlowViewModel(
                 pattern = saved.pattern,
                 exports = saved.exports,
                 messages = saved.messages,
+                userProfile = container.profile.current(),
             )
         }
     }
@@ -140,6 +176,64 @@ class FlowViewModel(
         if (_state.value.busy) return
         _state.update { it.copy(messages = it.messages.filterNot { message -> message.error }) }
         deliver(again.copy(id = nextId++))
+    }
+
+    // ───────────────────────── 量体数据卡上的加减 ─────────────────────────
+
+    /**
+     * 在量体数据卡上加减一项。改动立刻生效，三维人体跟着变；停手片刻后合并成一句话告诉模型。
+     * 只在量体阶段有效，之后的量体数据是定下来的结果。
+     */
+    fun adjust(id: MeasureId, delta: Double) {
+        val state = _state.value
+        val measurements = state.measurements ?: return
+        if (state.stage != FlowStage.MEASURE) return
+        val next = MeasureEdits.adjust(measurements, id, delta)
+        if (next == measurements) return
+        unsent[id] = requireNotNull(next[id])
+        _state.update { it.copy(measurements = next, measureSync = MeasureSync.PENDING) }
+        viewModelScope.launch { persist(_state.value.toFlowState()) }
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
+            delay(SYNC_DELAY_MS)
+            tellModel()
+        }
+    }
+
+    /** 把量体卡上的改动告诉模型。模型正忙时先攒着，等这一轮结束再发。 */
+    private fun tellModel() {
+        if (unsent.isEmpty() || _state.value.busy) return
+        val edits = LinkedHashMap(unsent)
+        unsent.clear()
+        told.putAll(edits)
+        deliver(FlowMessage(nextId++, FlowRole.USER, MeasureEdits.message(edits), viaModule = true))
+    }
+
+    /**
+     * 一轮结束，更新量体卡上的同步进度。
+     * 同步的那一轮失败了就等用户点重试，不自动重发；这一轮进行时用户又改了的话，接着告诉模型。
+     */
+    private fun afterRound(reply: FlowMessage) {
+        val syncing = _state.value.measureSync == MeasureSync.SYNCING
+        when {
+            syncing && reply.error -> _state.update { it.copy(measureSync = MeasureSync.FAILED) }
+            unsent.isNotEmpty() && syncJob?.isActive != true -> tellModel()
+            syncing -> _state.update { it.copy(measureSync = MeasureSync.SYNCED) }
+        }
+    }
+
+    // ───────────────────────── 个人资料 ─────────────────────────
+
+    /** 把对话里确认的性别、身高、体重存进「我的 → 个人资料」，下次量体可以直接采用。 */
+    fun saveProfile() {
+        val flow = _state.value.profile
+        if (!flow.confirmed) return
+        viewModelScope.launch {
+            container.profile.update {
+                it.copy(sex = flow.sex, heightCm = flow.heightCm, weightKg = flow.weightKg, age = flow.age ?: it.age)
+            }
+            _state.update { it.copy(userProfile = container.profile.current()) }
+        }
     }
 
     // ───────────────────────── 附件：相册和拍照 ─────────────────────────
@@ -171,7 +265,10 @@ class FlowViewModel(
     private fun deliver(user: FlowMessage) {
         if (_state.value.busy) return
         lastUser = user
-        val pending = FlowMessage(nextId++, FlowRole.ASSISTANT, streaming = true)
+        // 用户自己发了话，之前在量体卡上改的那几项就不用再替他守着了
+        if (!user.viaModule) told.clear()
+        if (user.viaModule) _state.update { it.copy(measureSync = MeasureSync.SYNCING) }
+        val pending = FlowMessage(nextId++, FlowRole.ASSISTANT, viaModule = user.viaModule, streaming = true)
         _state.update {
             it.copy(
                 messages = it.messages + user + pending,
@@ -185,12 +282,13 @@ class FlowViewModel(
             when (val resolved = container.tailoring.resolve()) {
                 is TailoringRouter.Resolved.Unavailable -> _state.update {
                     it.copy(
-                        // 没有模型可用时把这一问一答都收回去，输入框里的字留着
+                        // 没有模型可用时把这一问一答都收回来，输入框里的字留着
                         messages = it.messages.filterNot { message -> message.id == pending.id || message.id == user.id },
                         busy = false,
-                        input = if (user.text == FlowRequest.OPENING || user.imagePaths.isNotEmpty()) "" else user.text,
+                        input = if (user.text == FlowRequest.OPENING || user.imagePaths.isNotEmpty() || user.viaModule) "" else user.text,
                         unavailableReason = resolved.reason,
                         unavailableAction = resolved.action,
+                        measureSync = if (user.viaModule) MeasureSync.FAILED else it.measureSync,
                     )
                 }
 
@@ -238,6 +336,7 @@ class FlowViewModel(
 
         val reply = _state.value.messages.firstOrNull { it.id == pending.id } ?: return
         settle(before.toFlowState().copy(messages = emptyList()), block, reply, user.text)
+        afterRound(reply)
     }
 
     /**
@@ -248,7 +347,9 @@ class FlowViewModel(
     private suspend fun settle(base: FlowState, block: FlowBlock?, reply: FlowMessage, userText: String) {
         // 出错的这一轮不算数：数据不并入，阶段不前进
         val data = block?.takeIf { !reply.error } ?: FlowBlock()
-        val withData = FlowRules.apply(base, data)
+        // 量体卡上的改动优先：模型回的量体数据里，用户改过的几项写回用户改的值
+        val withData = MeasureEdits.keep(FlowRules.apply(base, data), told + unsent)
+        if (!reply.error) told.clear()
         var next = withData
         var notice: String? = null
         val requested = data.stage
@@ -314,5 +415,8 @@ class FlowViewModel(
 
         /** 最多显示几条快捷回复。 */
         const val MAX_SUGGESTIONS = 4
+
+        /** 在量体卡上停手多久之后，把改动发给模型。 */
+        const val SYNC_DELAY_MS = 700L
     }
 }

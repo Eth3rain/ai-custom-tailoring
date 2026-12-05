@@ -204,6 +204,8 @@ class OpenAiTailoringGateway(
              "suggestions":["采用这组数据","下一步"],"exports":["json","csv","png","pdf"]}
             ```
             4. suggestions 是 2 到 4 条快捷回复，可以有一条是「下一步」。
+            5. 用户可能在页面的量体数据卡上直接加减某一项。这时你会收到一条「调整量体数据：…」的消息，
+               应用已经按新数值更新了数据；你只需确认，并在数据块里带上更新后的完整量体数据，不要改回旧值。
             回答要求：简体中文，简洁友好，每次不超过 200 字。
             当前阶段：${request.state.stage.name}
             当前状态（JSON）：$state

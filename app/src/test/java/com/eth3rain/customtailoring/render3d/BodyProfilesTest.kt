@@ -7,6 +7,7 @@ import com.eth3rain.customtailoring.domain.GarmentCategory
 import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.domain.PatternSpec
 import com.eth3rain.customtailoring.domain.Sex
+import io.github.sceneview.math.Position
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -70,6 +71,59 @@ class BodyProfilesTest {
         val woman = BodyProfiles.from(Anthropometry.referenceSet(170.0, null, Sex.FEMALE), Sex.FEMALE)
         assertTrue(woman.landmarks.hipHalf > man.landmarks.hipHalf)
         assertTrue(woman.landmarks.shoulderHalf < man.landmarks.shoulderHalf)
+    }
+}
+
+class MarkPlacementTest {
+
+    // 一条胸围标注：半宽 17 厘米，横线离身体中轴 19 厘米
+    private val label = MarkLabel(y = 1.3f, halfWidth = 0.17f, depth = 0.19f, text = "胸围 92.8")
+
+    private fun near(expected: Float, actual: Float) = kotlin.math.abs(expected - actual) < 1e-5f
+
+    private fun dot(a: Position, b: Position) = a.x * b.x + a.y * b.y + a.z * b.z
+
+    @Test
+    fun `seen from the front the line spans the body and the text sits to the right of it`() {
+        val front = placeMark(label, 0f)
+
+        assertTrue(near(-0.17f, front.start.x))
+        assertTrue(near(0.17f, front.end.x))
+        assertTrue(near(0.19f, front.text.z))
+        assertTrue(near(0.17f + 0.32f, front.text.x))
+        assertEquals(label.y, front.text.y, 0f)
+    }
+
+    @Test
+    fun `seen from the side the marks move to the side of the body instead of lying on top of it`() {
+        val side = placeMark(label, (Math.PI / 2).toFloat())
+
+        assertTrue(near(0.19f, side.text.x))
+        assertTrue(near(-(0.17f + 0.32f), side.text.z))
+        assertTrue(near(0.17f, side.start.z))
+        assertTrue(near(-0.17f, side.end.z))
+    }
+
+    @Test
+    fun `from any angle the text is on the right of the view and the line lies across the line of sight`() {
+        val angles = listOf(0f, 0.8f, (Math.PI / 2).toFloat(), 2.5f, Math.PI.toFloat(), -(Math.PI / 2).toFloat())
+        angles.forEach { azimuth ->
+            // 相机在单位圆上，朝身体中轴看
+            val towardCamera = Position(x = kotlin.math.sin(azimuth), y = 0f, z = kotlin.math.cos(azimuth))
+            val right = Position(x = kotlin.math.cos(azimuth), y = 0f, z = -kotlin.math.sin(azimuth))
+            val placement = placeMark(label, azimuth)
+
+            assertTrue("text on the right at $azimuth", dot(placement.text, right) > 0f)
+            assertTrue("text nearer the camera at $azimuth", dot(placement.text, towardCamera) > 0f)
+            val line = Position(
+                x = placement.end.x - placement.start.x,
+                y = placement.end.y - placement.start.y,
+                z = placement.end.z - placement.start.z,
+            )
+            assertTrue("line across the view at $azimuth", near(0f, dot(line, towardCamera)))
+            assertTrue(near(0.34f, kotlin.math.sqrt(dot(line, line))))
+            assertEquals(label.y, placement.end.y, 0f)
+        }
     }
 }
 

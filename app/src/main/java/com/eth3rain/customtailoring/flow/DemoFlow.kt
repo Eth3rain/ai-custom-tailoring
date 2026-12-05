@@ -94,9 +94,10 @@ object DemoFlow {
             )
 
             else -> Reply(
-                "量体之前要先知道性别、身高和体重，这三项缺一不可（现在缺${profile.missing}）。" +
-                    "请直接告诉我，例如「男，170 厘米，65 公斤」。",
-                null,
+                "量体之前要先知道性别、身高和体重，这三项缺一不可（现在缺${merged.missing}）。" +
+                    "请直接告诉我，例如「男，170 厘米，65 公斤」；也可以在下面的卡片里直接填写。",
+                // 资料卡带上目前知道的全部内容，包括用户刚报上的那几项
+                FlowBlock(profile = merged),
                 listOf("男，175 厘米，70 公斤", "女，162 厘米，52 公斤"),
             )
         }
@@ -117,18 +118,25 @@ object DemoFlow {
             )
         }
         val current = state.measurements ?: demoMeasurements(state.profile)
-        val edit = ValueEdit.parse(text, MEASURE_NAMES) ?: return Reply(
-            "现在在量体这一步。想改哪一项就告诉我，比如「肩宽 44」或「胸围加大 2 厘米」。确认数据没问题就说「$ADVANCE」。",
-            null,
-            listOf("肩宽调大 1 厘米", ADVANCE),
-        )
-        val id = MeasureId.valueOf(edit.key)
-        val before = current[id]
-        val after = round1(edit.applyTo(before))
+        // 一句话里可能改了好几项，在量体卡上连着加减时就是这样
+        val changes = ValueEdit.parseAll(text, MEASURE_NAMES).map { edit ->
+            val id = MeasureId.valueOf(edit.key)
+            val before = current[id]
+            Triple(id, before, round1(edit.applyTo(before)))
+        }
+        if (changes.isEmpty()) {
+            return Reply(
+                "现在在量体这一步。想改哪一项就告诉我，比如「肩宽 44」或「胸围加大 2 厘米」。确认数据没问题就说「$ADVANCE」。",
+                null,
+                listOf("肩宽调大 1 厘米", ADVANCE),
+            )
+        }
+        val updated = changes.fold(current) { acc, (id, _, after) -> acc.set(id, after) }
+        // 数值真的变了才追问；在量体卡上加减时应用已经先改好，模型点个头就行
+        val changed = changes.singleOrNull()?.let { (_, before, after) -> before != after } == true
         return Reply(
-            "已把${id.label}从 ${before?.let { Formats.value(it, id.unit) } ?: "未测出"} 调到 ${Formats.value(after, id.unit)}。" +
-                "还有要调整的吗？确认数据没问题就说「$ADVANCE」。",
-            FlowBlock(measurements = current.set(id, after)),
+            editReport(changes) + if (changed) "还有要调整的吗？确认数据没问题就说「$ADVANCE」。" else "",
+            FlowBlock(measurements = updated),
             listOf(ADVANCE),
         )
     }
@@ -207,6 +215,20 @@ object DemoFlow {
     private fun sexOf(profile: FlowProfile): Sex = profile.sex.takeIf { it != Sex.UNSPECIFIED } ?: Sex.MALE
 
     private fun round1(value: Double): Double = round(value * 10.0) / 10.0
+
+    /** 告诉用户改了什么，每项是（项目，原来的值，新的值）。在量体卡上加减时数值已经先改好，这时只需要确认。 */
+    private fun editReport(changes: List<Triple<MeasureId, Double?, Double>>): String = when {
+        changes.size == 1 -> {
+            val (id, before, after) = changes[0]
+            if (before == after) {
+                "好的，${id.label}就按 ${Formats.value(after, id.unit)}。"
+            } else {
+                "已把${id.label}从 ${before?.let { Formats.value(it, id.unit) } ?: "未测出"} 调到 ${Formats.value(after, id.unit)}。"
+            }
+        }
+
+        else -> "已更新：" + changes.joinToString("、") { (id, _, after) -> "${id.label} ${Formats.value(after, id.unit)}" } + "。"
+    }
 
     private fun measureText(profile: FlowProfile): String {
         val m = demoMeasurements(profile)
@@ -376,18 +398,26 @@ class ValueEdit(val key: String, private val change: Change, private val amount:
     }
 
     companion object {
-        fun parse(text: String, names: Map<String, String>): ValueEdit? {
-            if (names.isEmpty()) return null
+        private fun pattern(names: Map<String, String>): Regex {
             // 长的叫法排在前面，先匹配「袖长」这类更具体的叫法
             val alternatives = names.keys.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }
-            val pattern = Regex("($alternatives)\\s*(调大|加大|增加|加长|改长|放宽|调小|减小|减少|减短|剪短|改短|缩短|收窄|改成|改为|设为|调整为|是|为|=|：|:)?\\s*(\\d+(?:\\.\\d+)?)")
-            val match = pattern.find(text) ?: return null
-            val change = when (match.groupValues[2]) {
-                "调大", "加大", "增加", "加长", "改长", "放宽" -> Change.ADD
-                "调小", "减小", "减少", "减短", "剪短", "改短", "缩短", "收窄" -> Change.SUBTRACT
-                else -> Change.SET
-            }
-            return ValueEdit(key = names.getValue(match.groupValues[1]), change = change, amount = match.groupValues[3].toDouble())
+            return Regex("($alternatives)\\s*(调大|加大|增加|加长|改长|放宽|调小|减小|减少|减短|剪短|改短|缩短|收窄|改成|改为|设为|调整为|是|为|=|：|:)?\\s*(\\d+(?:\\.\\d+)?)")
+        }
+
+        /** 一句话里提到的第一处修改；没有时返回 null。 */
+        fun parse(text: String, names: Map<String, String>): ValueEdit? = parseAll(text, names).firstOrNull()
+
+        /** 一句话里可能改了好几项（「肩宽 44，腰围 78」），按出现的顺序全部找出来。 */
+        fun parseAll(text: String, names: Map<String, String>): List<ValueEdit> {
+            if (names.isEmpty()) return emptyList()
+            return pattern(names).findAll(text).map { match ->
+                val change = when (match.groupValues[2]) {
+                    "调大", "加大", "增加", "加长", "改长", "放宽" -> Change.ADD
+                    "调小", "减小", "减少", "减短", "剪短", "改短", "缩短", "收窄" -> Change.SUBTRACT
+                    else -> Change.SET
+                }
+                ValueEdit(key = names.getValue(match.groupValues[1]), change = change, amount = match.groupValues[3].toDouble())
+            }.toList()
         }
     }
 }

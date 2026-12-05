@@ -65,6 +65,10 @@ data class FlowProfile(
         sex = sex,
     )
 
+    /** 三项必填和个人资料（「我的 → 个人资料」）里的是否一致，用来判断对话里确认的资料存没存进去。 */
+    fun matchesBasics(user: UserProfile): Boolean =
+        complete && sex == user.sex && heightCm == user.heightCm && weightKg == user.weightKg
+
     companion object {
         fun from(profile: UserProfile): FlowProfile = FlowProfile(
             sex = profile.sex,
@@ -145,6 +149,11 @@ data class FlowMessage(
     val suggestions: List<String> = emptyList(),
     /** 这一条是出错提示。 */
     val error: Boolean = false,
+    /**
+     * 这一条属于用户在量体数据卡上加减引出的一轮：应用替用户自动发出的那句（「调整量体数据：…」）和它的回复。
+     * 这种轮次不滚动对话，回复也不另起一张数据卡，正在调整的卡片留在原处。
+     */
+    val viaModule: Boolean = false,
     /** 还在接收流式输出。只在界面上用，不存进记录。 */
     @Transient val streaming: Boolean = false,
 )
