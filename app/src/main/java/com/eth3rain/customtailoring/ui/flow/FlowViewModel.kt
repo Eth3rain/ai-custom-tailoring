@@ -25,6 +25,10 @@ import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.domain.PatternSource
 import com.eth3rain.customtailoring.domain.TailoringGateway
 import com.eth3rain.customtailoring.domain.UserProfile
+import com.eth3rain.customtailoring.export.ExportData
+import com.eth3rain.customtailoring.export.ExportFiles
+import com.eth3rain.customtailoring.export.ExportFormat
+import com.eth3rain.customtailoring.export.FlowExporter
 import com.eth3rain.customtailoring.flow.TailoringRouter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -77,6 +81,14 @@ data class FlowUiState(
     /** 「我的 → 个人资料」里现在的内容，用来判断对话里确认的资料存没存进去。 */
     val userProfile: UserProfile = UserProfile(),
     val measureSync: MeasureSync = MeasureSync.NONE,
+    /** 记录的名字和创建时间，导出文件时写进去。 */
+    val recordName: String = "",
+    val createdAt: Long = 0,
+    /** 正在导出的格式；没有在导出时是 null。 */
+    val exporting: ExportFormat? = null,
+    /** 最近一次导出的结果：成功了是存下来的文件名，失败了是原因。 */
+    val exportNotice: String? = null,
+    val exportFailed: Boolean = false,
 ) {
     /** 存进记录、发给模型的状态：不带出错的提示，也不带还在输出中的那一条。 */
     fun toFlowState(): FlowState = FlowState(
@@ -125,6 +137,9 @@ class FlowViewModel(
     /** 停手片刻后再把改动告诉模型；连着按几下只算一轮。 */
     private var syncJob: Job? = null
 
+    /** 这条记录的对话里有没有演示实现给出的量体或制版数据。演示过一次就一直记着，存盘时写进记录，导出的文件里要标明。 */
+    private var demoData = false
+
     init {
         viewModelScope.launch { load() }
     }
@@ -137,12 +152,15 @@ class FlowViewModel(
             return
         }
         photos = record.photoPaths
+        demoData = record.demoData
         val saved = record.flow
         if (saved == null || saved.messages.isEmpty()) {
             // 新开始一次对话：资料先用「我的 → 个人资料」里填过的
             val profile = saved?.profile?.takeIf { it != FlowProfile() } ?: FlowProfile.from(container.profile.current())
             _state.value = FlowUiState(
                 loaded = true,
+                recordName = record.name,
+                createdAt = record.createdAt,
                 stage = saved?.stage ?: FlowStage.INFO,
                 profile = profile,
                 measurements = saved?.measurements,
@@ -157,6 +175,8 @@ class FlowViewModel(
             lastUser = saved.messages.lastOrNull { it.role == FlowRole.USER }
             _state.value = FlowUiState(
                 loaded = true,
+                recordName = record.name,
+                createdAt = record.createdAt,
                 stage = saved.stage,
                 profile = saved.profile,
                 measurements = saved.measurements,
@@ -185,6 +205,58 @@ class FlowViewModel(
         if (_state.value.busy) return
         _state.update { it.copy(messages = it.messages.filterNot { message -> message.error }) }
         deliver(again.copy(id = nextId++))
+    }
+
+    // ───────────────────────── 保存 ─────────────────────────
+
+    /** 导出用的那份数据。量体和制版的数据都出来了才有东西可存。 */
+    private fun exportData(now: Long = System.currentTimeMillis()): ExportData? {
+        val state = _state.value
+        val measurements = state.measurements ?: return null
+        val pattern = state.pattern ?: return null
+        return ExportData(
+            recordName = state.recordName,
+            createdAt = state.createdAt,
+            exportedAt = now,
+            profile = state.profile,
+            measurements = measurements,
+            pattern = pattern,
+            // 演示实现给出的数据导出后要标明，免得被当成真实的量体结果
+            demo = demoData,
+        )
+    }
+
+    /** 系统的「保存到」对话框里预先填好的文件名。没有可存的数据时返回 null，页面就不弹对话框。 */
+    fun suggestedFileName(format: ExportFormat): String? = exportData()?.let { FlowExporter.suggestedFileName(it, format) }
+
+    /**
+     * 用户在系统「保存到」里选好了位置：把数据按 [format] 写到 [uri]。
+     * 结果提示里说的是实际存下来的文件名：对话框里可以改名，所以写完后问一下存到的位置，
+     * 问不到才是 [fileName]（页面在弹对话框前用 [suggestedFileName] 算好的那个）。
+     * 画图和写文件在 IO 线程上做，结果写进 [FlowUiState.exportNotice]。
+     */
+    fun export(format: ExportFormat, uri: Uri, fileName: String) {
+        val data = exportData() ?: return
+        if (_state.value.exporting != null) return
+        _state.update { it.copy(exporting = format, exportNotice = null, exportFailed = false) }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    ExportFiles.write(container.appContext, data, format, uri)
+                    ExportFiles.displayName(container.appContext, uri, fileName)
+                }
+            }
+            _state.update {
+                it.copy(
+                    exporting = null,
+                    exportFailed = outcome.isFailure,
+                    exportNotice = outcome.fold(
+                        onSuccess = { name -> "已保存：$name" },
+                        onFailure = { "保存失败：${it.message ?: "请换一个位置再试"}" },
+                    ),
+                )
+            }
+        }
     }
 
     // ───────────────────────── 量体数据卡上的加减 ─────────────────────────
@@ -377,6 +449,8 @@ class FlowViewModel(
         }
 
         val reply = _state.value.messages.firstOrNull { it.id == pending.id } ?: return
+        // 演示实现给出的量体或制版数据马上并进状态：从这一刻起这条记录里就有了演示数据
+        if (usedDemo && !reply.error && (block?.measurements != null || block?.pattern != null)) demoData = true
         settle(before.toFlowState().copy(messages = emptyList()), block, reply, user, source)
         afterRound(reply)
     }
@@ -456,6 +530,7 @@ class FlowViewModel(
                 hints = if (flow.profile != FlowProfile()) flow.profile.toHints() else record.hints,
                 measurements = flow.measurements ?: record.measurements,
                 pattern = flow.pattern?.toPatternResult() ?: record.pattern,
+                demoData = demoData,
             ),
         )
     }

@@ -1,5 +1,6 @@
 package com.eth3rain.customtailoring.ui.flow
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -60,6 +61,7 @@ import com.eth3rain.customtailoring.domain.FlowProfile
 import com.eth3rain.customtailoring.domain.FlowRole
 import com.eth3rain.customtailoring.domain.FlowStage
 import com.eth3rain.customtailoring.domain.MeasureId
+import com.eth3rain.customtailoring.export.ExportFormat
 import com.eth3rain.customtailoring.ui.appViewModel
 import com.eth3rain.customtailoring.ui.components.BackTopBar
 import com.eth3rain.customtailoring.ui.components.ChatBubble
@@ -96,6 +98,11 @@ fun FlowScreen(
 
     val onPickImage = {
         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
+    // 保存卡上的四个按钮各用一个启动器：系统「保存到」能选的文件类型在创建启动器时就定下来
+    val exporters = ExportFormat.entries.associateWith { format ->
+        rememberExporter(format, onCreated = { uri, name -> vm.export(format, uri, name) }, fileName = { vm.suggestedFileName(format) })
     }
 
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
@@ -162,6 +169,7 @@ fun FlowScreen(
                     onSaveProfile = vm::saveProfile,
                     onPickImage = onPickImage,
                     onSketch = onSketch,
+                    onExport = { format -> exporters[format]?.invoke() },
                 )
 
                 ChatInputBar(
@@ -240,6 +248,24 @@ private fun AttachMenu(enabled: Boolean, showSketch: Boolean, onPick: () -> Unit
     }
 }
 
+/**
+ * 系统的「保存到」：返回的是用户选的位置，对话框里预先填的名字由 [fileName] 给出（没有可存的数据时是 null，不弹对话框）。
+ * 用户可能过一会儿才点保存，所以把弹出去的那个名字记下来，连同位置一起交给 [onCreated]。
+ */
+@Composable
+private fun rememberExporter(format: ExportFormat, onCreated: (Uri, String) -> Unit, fileName: () -> String?): () -> Unit {
+    var launchedName by remember { mutableStateOf("") }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(format.mimeType)) { uri ->
+        if (uri != null) onCreated(uri, launchedName)
+    }
+    return {
+        fileName()?.let { name ->
+            launchedName = name
+            launcher.launch(name)
+        }
+    }
+}
+
 /** 对话列表。进入页面时滚到最后一条；用户发了消息也滚到最后一条，看得到模型的回复。 */
 @Composable
 private fun Conversation(
@@ -251,6 +277,7 @@ private fun Conversation(
     onSaveProfile: () -> Unit,
     onPickImage: () -> Unit,
     onSketch: () -> Unit,
+    onExport: (ExportFormat) -> Unit,
 ) {
     val listState = rememberLazyListState()
     val lastUser = state.messages.lastOrNull { it.role == FlowRole.USER }
@@ -274,6 +301,10 @@ private fun Conversation(
     } else {
         null
     }
+    // 保存卡只挂在保存环节最后一条说完的回复上，只留一张：之后在对话里继续改衣服，新的回复不会再长出第二张。
+    // 模型列出过格式就用它列的；一次都没列过时给出全部四种，全部完成后总有地方可以保存。
+    val saveHost = if (state.stage == FlowStage.DONE) tryOnHost else null
+    val saveFormats = state.exports.ifEmpty { ExportFormat.entries.map { it.key } }
     // 资料卡在资料阶段固定挂在最后一条回复下面（模型没给资料卡时也能直接填写），之后只留最后给出的那张
     val lastProfile = if (state.stage == FlowStage.INFO) {
         lastReply
@@ -294,6 +325,10 @@ private fun Conversation(
         patternEditable = state.stage == FlowStage.PATTERN,
         onPickImage = onPickImage,
         onSketch = onSketch,
+        onExport = onExport,
+        exporting = state.exporting,
+        exportNotice = state.exportNotice,
+        exportFailed = state.exportFailed,
     )
 
     LazyColumn(
@@ -314,6 +349,7 @@ private fun Conversation(
                 patternActions = state.stage == FlowStage.PATTERN && message.id == lastReply,
                 body = state.measurements,
                 tryOn = state.pattern.takeIf { message.id == tryOnHost },
+                save = saveFormats.takeIf { message.id == saveHost && message.role == FlowRole.ASSISTANT },
                 context = context,
             )
         }
@@ -336,6 +372,8 @@ private fun MessageItem(
     body: BodyMeasurements?,
     /** 该挂三维试穿卡的那条回复拿到当前的制版数据，其它回复拿到 null。 */
     tryOn: FlowPattern?,
+    /** 该挂保存卡的那条回复拿到可以保存的格式，其它回复拿到 null。 */
+    save: List<String>?,
     context: CardContext,
 ) {
     when (message.role) {
@@ -369,9 +407,10 @@ private fun MessageItem(
                 )
             }
             val card = message.card
-            val hasCard = card != null && !card.isEmpty
+            // 卡里的格式列表不算内容：保存卡只挂在保存环节的最后一条回复上（[save]）
+            val hasCard = card != null && (card.profile != null || card.measurements != null || card.pattern != null)
             val hasActions = patternActions && patternModule == null
-            if (!message.streaming && !message.error && (hasCard || profileModule != null || patternModule != null || tryOn != null || hasActions)) {
+            if (!message.streaming && !message.error && (hasCard || profileModule != null || patternModule != null || tryOn != null || save != null || hasActions)) {
                 Spacer(Modifier.height(8.dp))
                 FlowCardView(
                     card = card ?: FlowCard(),
@@ -380,6 +419,7 @@ private fun MessageItem(
                     pattern = patternModule,
                     body = body,
                     tryOn = tryOn,
+                    save = save,
                     patternActions = patternActions,
                     // 在量体卡上加减引出的回复不提示「最新结果在下方」：卡片就在它上面
                     collapsed = !message.viaModule,

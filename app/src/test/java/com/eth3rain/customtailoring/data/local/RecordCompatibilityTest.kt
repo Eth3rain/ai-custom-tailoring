@@ -18,8 +18,10 @@ import com.eth3rain.customtailoring.domain.Sex
 import com.eth3rain.customtailoring.domain.SleeveType
 import com.eth3rain.customtailoring.domain.TailoringRecord
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 旧版本存下的记录在新版本里必须还能打开。 */
@@ -47,6 +49,18 @@ class RecordCompatibilityTest {
         assertNull(record.measurements)
         assertNull(record.pattern)
         assertNull(record.flow)
+        // 旧记录没记过对话是谁给出的，按真实数据看
+        assertFalse(record.demoData)
+    }
+
+    @Test
+    fun `a record that got its data from the demo remembers that when it is opened again`() {
+        val record = TailoringRecord(id = "r5", createdAt = 1, demoData = true)
+
+        val restored = AppJson.decodeFromString(TailoringRecord.serializer(), AppJson.encodeToString(TailoringRecord.serializer(), record))
+
+        // 关掉应用再打开这条记录，导出时照样要标明是演示数据
+        assertTrue(restored.demoData)
     }
 
     @Test

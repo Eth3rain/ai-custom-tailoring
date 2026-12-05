@@ -65,6 +65,8 @@ import com.eth3rain.customtailoring.render.PatternDraft
 import com.eth3rain.customtailoring.render.PatternDraftPainter
 import com.eth3rain.customtailoring.render.PatternDrafts
 import com.eth3rain.customtailoring.render.PatternSheet
+import com.eth3rain.customtailoring.render.PRINT_INK
+import com.eth3rain.customtailoring.render.PRINT_PAPER
 import com.eth3rain.customtailoring.ui.components.InfoChip
 import com.eth3rain.customtailoring.util.Formats
 import java.io.File
@@ -74,7 +76,7 @@ import kotlin.math.min
 @Composable
 internal fun paperAndInk(): Pair<Color, Color> {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    return (if (dark) Color(0xFF1B1A17) else Color(0xFFFBF6EA)) to (if (dark) Color(0xFFEFE8D8) else Color(0xFF2B2622))
+    return (if (dark) Color(0xFF1B1A17) else PRINT_PAPER) to (if (dark) Color(0xFFEFE8D8) else PRINT_INK)
 }
 
 /** 展开图的配色跟着主题走；裁片用这件衣服自己的颜色。 */

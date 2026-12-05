@@ -9,6 +9,7 @@ import com.eth3rain.customtailoring.domain.GarmentDesign
 import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.domain.PatternSpec
 import com.eth3rain.customtailoring.domain.Sex
+import com.eth3rain.customtailoring.domain.SizeSpecItem
 import com.eth3rain.customtailoring.domain.SleeveType
 
 /**
@@ -42,6 +43,17 @@ class GarmentMeasures(pattern: FlowPattern, val body: BodyMeasurements, val sex:
     fun cm(name: String): Double = table.getValue(name)
 
     fun has(name: String): Boolean = table.containsKey(name)
+
+    /** 整张规格表：推算的行加上模型给的行，按原来的先后；对话里调过的设计参数写回同名的行，和展开图上画的是同一组数。导出时用。 */
+    fun rows(): List<SizeSpecItem> = table.map { (name, valueCm) -> SizeSpecItem(name, designValue(name) ?: valueCm) }
+
+    private fun designValue(name: String): Double? = when (name) {
+        category.lengthLabel -> design.lengthCm
+        "袖长" -> design.sleeveLengthCm
+        "领围" -> design.collarCm
+        "下摆" -> design.hemCm
+        else -> null
+    }
 
     fun measure(id: MeasureId): Double = body.resolved(id, sex)
 

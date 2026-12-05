@@ -193,6 +193,8 @@ data class TailoringRecord(
     val pattern: PatternResult? = null,
     /** 对话流程的状态。旧记录和只拍了照片的记录没有这一项。 */
     val flow: FlowState? = null,
+    /** 对话里有演示实现给出的量体或制版数据（没接量体服务时应用自己演示了流程）。导出的文件里要标明，免得被当成真实的结果。 */
+    val demoData: Boolean = false,
 ) {
     val hasMeasurements: Boolean get() = measurements?.isEmpty == false
     val hasPattern: Boolean get() = pattern != null

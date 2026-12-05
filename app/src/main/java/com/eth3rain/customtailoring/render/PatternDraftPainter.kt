@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.Immutable
@@ -27,6 +28,20 @@ data class DraftPalette(
     val seam: Color,
     val cloth: Color,
     val guide: Color,
+)
+
+/** 浅色的纸和墨：米黄的纸配深墨。对话里浅色主题用这一套，导出的文件也用它（文件在别的应用里看，纸不能跟着深色主题变深）。 */
+val PRINT_PAPER = Color(0xFFFBF6EA)
+val PRINT_INK = Color(0xFF2B2622)
+
+/** 导出文件的配色：裁片用这件衣服自己的颜色，缝份线往墨色靠一靠才看得见。 */
+fun printDraftPalette(clothArgb: Long): DraftPalette = DraftPalette(
+    paper = PRINT_PAPER,
+    grid = PRINT_INK.copy(alpha = 0.1f),
+    ink = PRINT_INK,
+    seam = lerp(Color(clothArgb), PRINT_INK, 0.4f),
+    cloth = Color(clothArgb).copy(alpha = 0.28f),
+    guide = PRINT_INK.copy(alpha = 0.6f),
 )
 
 /**

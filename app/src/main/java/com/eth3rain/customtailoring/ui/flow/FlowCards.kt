@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,8 +24,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -78,6 +77,7 @@ import com.eth3rain.customtailoring.domain.MeasureEdits
 import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.domain.Sex
 import com.eth3rain.customtailoring.domain.UserProfile
+import com.eth3rain.customtailoring.export.ExportFormat
 import com.eth3rain.customtailoring.render3d.BodyProfiles
 import com.eth3rain.customtailoring.render3d.BodyScene
 import com.eth3rain.customtailoring.render3d.ViewPreset
@@ -109,6 +109,12 @@ internal class CardContext(
     val onAdjust: (MeasureId, Double) -> Unit,
     val onRetry: () -> Unit,
     val onSaveProfile: () -> Unit,
+    /** 保存卡：点了某个格式，由页面去调系统的「保存到」。 */
+    val onExport: (ExportFormat) -> Unit,
+    /** 正在导出的格式和最近一次的结果。 */
+    val exporting: ExportFormat?,
+    val exportNotice: String?,
+    val exportFailed: Boolean,
 )
 
 /**
@@ -118,6 +124,7 @@ internal class CardContext(
  *
  * [patternActions] 为 true 的是制版阶段的最后一条回复：在它上面给出定款式的两种方式（发参考图、自己勾勒）。
  * [tryOn] 是当前的制版数据，只交给该挂三维试穿卡的那条回复（试穿和保存阶段的最后一条回复）；其它回复拿到 null。
+ * [save] 是可以保存的格式，只交给该挂保存卡的那条回复（保存阶段的最后一条回复）；其它回复拿到 null。
  */
 @Composable
 internal fun FlowCardView(
@@ -128,6 +135,8 @@ internal fun FlowCardView(
     /** 当前的量体数据，展开图和三维试穿按它来画；哪条回复都能拿到。 */
     body: BodyMeasurements?,
     tryOn: FlowPattern?,
+    /** 该挂保存卡的那条回复拿到可以保存的格式；其它回复拿到 null。 */
+    save: List<String>?,
     patternActions: Boolean,
     collapsed: Boolean,
     context: CardContext,
@@ -153,7 +162,7 @@ internal fun FlowCardView(
         if (patternActions && pattern == null) {
             PatternWaysCard(onPickImage = context.onPickImage, onSketch = context.onSketch)
         }
-        if (card.exports.isNotEmpty()) ExportCard(card.exports)
+        if (save != null) ExportCard(save, context)
     }
 }
 
@@ -615,27 +624,42 @@ internal fun DialogSystemBars() {
 
 // ───────────────────────── 保存卡 ─────────────────────────
 
-/** 完成后可以保存的格式。 */
+/**
+ * 完成后可以保存的格式。点一个按钮，系统弹出「保存到」让用户选存在哪里，写完后在这里告诉用户结果。
+ * 模型给的格式里不认识的写法不显示。
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ExportCard(exports: List<String>) {
+private fun ExportCard(exports: List<String>, context: CardContext) {
+    val formats = exports.mapNotNull { ExportFormat.fromKey(it) }
+    if (formats.isEmpty()) return
     DataCard {
         Text("可以保存为", style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(10.dp))
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()),
+        FlowRow(
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            maxItemsInEachRow = 2,
         ) {
-            exports.forEach { format ->
-                InfoChip(formatLabel(format), containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
+            formats.forEach { format ->
+                // 一次只导出一份，别的按钮先按不了
+                OutlinedButton(onClick = { context.onExport(format) }, enabled = context.exporting == null, modifier = Modifier.weight(1f)) {
+                    if (context.exporting == format) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(format.label, maxLines = 1)
+                }
             }
         }
+        context.exportNotice?.let { notice ->
+            Spacer(Modifier.height(8.dp))
+            Text(
+                notice,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (context.exportFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+            )
+        }
     }
-}
-
-private fun formatLabel(format: String): String = when (format.lowercase()) {
-    "json" -> "JSON 数据文件"
-    "csv" -> "CSV 数据表格"
-    "png" -> "PNG 效果图"
-    "pdf" -> "PDF 汇总报告"
-    else -> format.uppercase()
 }
