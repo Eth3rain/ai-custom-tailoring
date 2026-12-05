@@ -1,6 +1,8 @@
 package com.eth3rain.customtailoring.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PostTopicsTest {
@@ -8,6 +10,17 @@ class PostTopicsTest {
     @Test
     fun `hash words become topics without the hash`() {
         assertEquals(listOf("衬衫", "自制成衣"), PostTopics.extract("第一件衬衫下线了。#衬衫 #自制成衣"))
+    }
+
+    @Test
+    fun `a full-width hash from a chinese keyboard also starts a topic`() {
+        // 搜狗这类中文输入法在中文状态下打出来的是全角的「＃」（真机上实测）
+        assertEquals(listOf("shirt"), PostTopics.extract("regressionwalk＃shirt"))
+        assertEquals(listOf("衬衫", "西装"), PostTopics.extract("＃衬衫＃ 搭 #西装# 很好看"))
+
+        assertTrue(PostTopics.isHash('#'))
+        assertTrue(PostTopics.isHash('＃'))
+        assertFalse(PostTopics.isHash('。'))
     }
 
     @Test

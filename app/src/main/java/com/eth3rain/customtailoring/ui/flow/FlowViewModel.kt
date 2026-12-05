@@ -155,8 +155,8 @@ class FlowViewModel(
         demoData = record.demoData
         val saved = record.flow
         if (saved == null || saved.messages.isEmpty()) {
-            // 新开始一次对话：资料先用「我的 → 个人资料」里填过的
-            val profile = saved?.profile?.takeIf { it != FlowProfile() } ?: FlowProfile.from(container.profile.current())
+            // 新开始一次对话：资料先带上这条记录的辅助信息（旧版本量体时填的），缺的项再用「我的 → 个人资料」里填过的
+            val profile = saved?.profile?.takeIf { it != FlowProfile() } ?: FlowProfile.from(record.hints, container.profile.current())
             _state.value = FlowUiState(
                 loaded = true,
                 recordName = record.name,

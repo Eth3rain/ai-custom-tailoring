@@ -92,7 +92,7 @@ object DemoFlow {
             )
 
             profile.complete -> Reply(
-                "我在「我的 → 个人资料」里读到你的资料：${profile.summary()}。这次量体用这组数据吗？想改的话直接告诉我新的数字。",
+                "我读到你之前填过的资料：${profile.summary()}。这次量体用这组数据吗？想改的话直接告诉我新的数字。",
                 FlowBlock(profile = profile),
                 listOf("采用这组数据", "我来改"),
             )

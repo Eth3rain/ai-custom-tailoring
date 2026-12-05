@@ -114,6 +114,15 @@ class CommunityQueriesTest {
     }
 
     @Test
+    fun `a full-width hash typed on a chinese keyboard works the same way`() {
+        val all = posts + post("p9", "u_b", "买了衬衫布料", topics = emptyList())
+
+        assertEquals("衬衫", CommunityQueries.normalizeQuery(" ＃衬衫 "))
+        assertEquals(listOf("p1", "m1"), CommunityQueries.search(all, users, "＃衬衫").map { it.id })
+        assertEquals(emptyList<Post>(), CommunityQueries.search(all, users, "＃木木"))
+    }
+
+    @Test
     fun `users are found by a part of their nickname`() {
         assertEquals(listOf("u_a"), CommunityQueries.matchUsers(users.values, "裁缝").map { it.id })
         assertEquals(listOf("u_b"), CommunityQueries.matchUsers(users.values, "成衣").map { it.id })

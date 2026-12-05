@@ -141,15 +141,16 @@ object CommunityQueries {
     }.sortedByDescending { topic -> posts.count { topic in it.topics } }
         .take(limit.coerceAtLeast(0))
 
-    /** 搜索词：去掉首尾空白和开头的 #，不区分大小写。 */
-    fun normalizeQuery(raw: String): String = raw.trim().trimStart('#').lowercase()
+    /** 搜索词：去掉首尾空白和开头的 #（全角的 ＃ 也算），不区分大小写。 */
+    fun normalizeQuery(raw: String): String = raw.trim().trimStart('#', '＃').lowercase()
 
     /** 文字、话题或作者昵称里带搜索词的动态；搜索词以 # 开头时只按话题找。搜索词为空时返回空列表。 */
     fun search(posts: List<Post>, users: Map<String, CommunityUser>, rawQuery: String): List<Post> {
         val query = normalizeQuery(rawQuery)
         if (query.isEmpty()) return emptyList()
         val byTopic = posts.filter { post -> post.topics.any { it.lowercase().contains(query) } }
-        if (rawQuery.trimStart().startsWith("#")) return byTopic
+        val leading = rawQuery.trimStart().firstOrNull()
+        if (leading != null && PostTopics.isHash(leading)) return byTopic
         return posts.filter { post ->
             post.text.lowercase().contains(query) ||
                 post in byTopic ||
@@ -197,8 +198,11 @@ object PostTopics {
 
     const val MAX_LENGTH = 20
 
-    private val bracketed = Regex("#([^#\\s]+)#")
-    private val bare = Regex("#([^#\\s]+)")
+    /** 话题的井号。中文输入法在中文状态下打出来的常常是全角的「＃」，两种都认。 */
+    private const val HASH = "#＃"
+
+    private val bracketed = Regex("[$HASH]([^$HASH\\s]+)[$HASH]")
+    private val bare = Regex("[$HASH]([^$HASH\\s]+)")
 
     fun extract(text: String): List<String> = buildList {
         var rest = text
@@ -208,4 +212,7 @@ object PostTopics {
     }.map { it.trim().take(MAX_LENGTH) }
         .filter { it.isNotEmpty() }
         .distinct()
+
+    /** 井号本身：半角或全角都算。 */
+    fun isHash(char: Char): Boolean = char in HASH
 }

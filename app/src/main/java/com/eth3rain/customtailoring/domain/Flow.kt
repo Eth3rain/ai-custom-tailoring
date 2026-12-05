@@ -76,6 +76,17 @@ data class FlowProfile(
             weightKg = profile.weightKg,
             age = profile.age,
         )
+
+        /**
+         * 对话刚开始、这条记录还没有资料时用：先取这条记录的辅助信息（旧版本量体时填的性别、身高、体重、年龄），
+         * 缺的项再取「我的 → 个人资料」。只是预填，用户仍要在对话里确认。
+         */
+        fun from(hints: MeasurementHints, profile: UserProfile): FlowProfile = FlowProfile(
+            sex = hints.sex.takeIf { it != Sex.UNSPECIFIED } ?: profile.sex,
+            heightCm = hints.heightCm ?: profile.heightCm,
+            weightKg = hints.weightKg ?: profile.weightKg,
+            age = hints.age ?: profile.age,
+        )
     }
 }
 

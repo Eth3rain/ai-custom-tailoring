@@ -55,8 +55,8 @@ data class PostAuthor(
     val isMe: Boolean,
 )
 
-/** 文字里的 `#话题`（包括微博式的 `#话题#`），用来上色。 */
-private val topicSpan = Regex("#[^#\\s]+#?")
+/** 文字里的 `#话题`（包括微博式的 `#话题#`），用来上色。井号半角、全角都算：中文输入法打出来的常是全角的「＃」。 */
+private val topicSpan = Regex("[#＃][^#＃\\s]+[#＃]?")
 
 /**
  * 给动态文字上色：话题用主题色并加粗。
@@ -68,7 +68,8 @@ fun postText(text: String, topicColor: Color): AnnotatedString = buildAnnotatedS
         val range = match.range
         // 话题前面的普通文字
         append(text, copied, range.first)
-        val topic = text.substring(range).replaceFirst("#", "#\u2060")
+        val marker = text[range.first].toString()
+        val topic = text.substring(range).replaceFirst(marker, "$marker\u2060")
         val start = length
         append(topic)
         addStyle(SpanStyle(color = topicColor, fontWeight = FontWeight.SemiBold), start, length)
