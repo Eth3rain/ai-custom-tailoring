@@ -102,8 +102,11 @@ fun TryOnScene(
     // 相机的方位角，正前方是 0。每帧读一次，转过了才更新，标注据此排在人体朝向相机那一侧的右手边
     val azimuth = remember { mutableFloatStateOf(0f) }
 
+    // disallowParentIntercept：按下时通知外层「这次手势归三维视图」。视图放在能滚动的列表（对话）里时，
+    // 不然列表会抢在模型转起来之前开始滚动；开了之后手指在视图上拖动只转模型，列表不动
     SceneView(
         modifier = modifier,
+        disallowParentIntercept = true,
         surfaceType = SurfaceType.TextureSurface,
         engine = engine,
         modelLoader = modelLoader,
