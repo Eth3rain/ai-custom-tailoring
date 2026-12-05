@@ -123,7 +123,7 @@ object DemoFlow {
             )
         }
         val current = state.measurements ?: demoMeasurements(state.profile)
-        // 一句话里可能改了好几项，在量体卡上连着加减时就是这样
+        // 一句话里可能改了好几项，比如「肩宽 44，腰围 78」
         val changes = ValueEdit.parseAll(text, MEASURE_NAMES).map { edit ->
             val id = MeasureId.valueOf(edit.key)
             val before = current[id]
@@ -137,7 +137,7 @@ object DemoFlow {
             )
         }
         val updated = changes.fold(current) { acc, (id, _, after) -> acc.set(id, after) }
-        // 数值真的变了才追问；在量体卡上加减时应用已经先改好，模型点个头就行
+        // 只说了一项、数值又没变时不再追问
         val changed = changes.singleOrNull()?.let { (_, before, after) -> before != after } == true
         return Reply(
             editReport(changes) + if (changed) "还有要调整的吗？确认数据没问题就说「$ADVANCE」。" else "",
@@ -228,7 +228,7 @@ object DemoFlow {
 
     private fun round1(value: Double): Double = round(value * 10.0) / 10.0
 
-    /** 告诉用户改了什么，每项是（项目，原来的值，新的值）。在量体卡上加减时数值已经先改好，这时只需要确认。 */
+    /** 告诉用户改了什么，每项是（项目，原来的值，新的值）。用户说的数值和原来一样时，只需要确认。 */
     private fun editReport(changes: List<Triple<MeasureId, Double?, Double>>): String = when {
         changes.size == 1 -> {
             val (id, before, after) = changes[0]

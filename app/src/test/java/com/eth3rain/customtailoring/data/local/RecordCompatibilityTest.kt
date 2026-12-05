@@ -84,6 +84,26 @@ class RecordCompatibilityTest {
     }
 
     @Test
+    fun `a conversation saved while the measurement card still had step buttons reads back`() {
+        // 那时的加减按钮会替用户发一句「调整量体数据：…」，这一轮的消息带着 viaModule。
+        // 卡片上已经没有按钮，不会再产生这种轮次，字段只为读旧记录留着
+        val raw = """{"id":"r6","createdAt":1,"flow":{"stage":"MEASURE","messages":[
+            {"id":1,"role":"USER","text":"下一步"},
+            {"id":2,"role":"ASSISTANT","text":"量体结果如下"},
+            {"id":3,"role":"USER","text":"调整量体数据：肩宽 44.5 厘米","viaModule":true},
+            {"id":4,"role":"ASSISTANT","text":"好的，肩宽就按 44.5 厘米。","viaModule":true}
+        ]}}"""
+
+        val messages = AppJson.decodeFromString(TailoringRecord.serializer(), raw).flow!!.messages
+
+        assertEquals(4, messages.size)
+        assertFalse(messages[0].viaModule)
+        assertEquals("调整量体数据：肩宽 44.5 厘米", messages[2].text)
+        assertTrue(messages[2].viaModule)
+        assertTrue(messages[3].viaModule)
+    }
+
+    @Test
     fun `patterns made from a sketch or from words read back, and the old source keeps its name`() {
         val raw = """{"id":"r4","createdAt":1,"pattern":{"spec":{"source":"SKETCH","referencePhotoPaths":["/p/sketch.png"]}}}"""
 

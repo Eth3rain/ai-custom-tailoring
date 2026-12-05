@@ -158,16 +158,16 @@ class DemoFlowTest {
     }
 
     @Test
-    fun `a change made on the measurement card is already applied, so the reply just confirms it`() {
+    fun `a value the user repeats unchanged is just confirmed, and one sentence can change several items`() {
         val one = DemoFlow.demoMeasurements(confirmed).set(MeasureId.SHOULDER, 44.5)
-        val single = DemoFlow.reply(state(FlowStage.MEASURE).copy(measurements = one), "调整量体数据：肩宽 44.5 厘米")
+        val single = DemoFlow.reply(state(FlowStage.MEASURE).copy(measurements = one), "肩宽 44.5 厘米")
 
         assertTrue(single.text.startsWith("好的，肩宽就按 44.5 cm。"))
         assertEquals(one, single.block?.measurements)
         assertNull(single.block?.stage)
 
         val two = one.set(MeasureId.WAIST, 78.0)
-        val several = DemoFlow.reply(state(FlowStage.MEASURE).copy(measurements = two), "调整量体数据：肩宽 44.5 厘米、腰围 78 厘米")
+        val several = DemoFlow.reply(state(FlowStage.MEASURE).copy(measurements = one), "肩宽改成 44.5 厘米，腰围 78 厘米")
 
         assertTrue(several.text.startsWith("已更新：肩宽 44.5 cm、腰围 78.0 cm。"))
         assertEquals(two, several.block?.measurements)

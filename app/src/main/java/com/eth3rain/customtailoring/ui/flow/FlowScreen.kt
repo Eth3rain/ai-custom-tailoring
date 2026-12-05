@@ -58,7 +58,6 @@ import com.eth3rain.customtailoring.domain.FlowPattern
 import com.eth3rain.customtailoring.domain.FlowProfile
 import com.eth3rain.customtailoring.domain.FlowRole
 import com.eth3rain.customtailoring.domain.FlowStage
-import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.export.ExportFormat
 import com.eth3rain.customtailoring.ui.appViewModel
 import com.eth3rain.customtailoring.ui.components.BackTopBar
@@ -163,7 +162,6 @@ fun FlowScreen(
                     modifier = Modifier.weight(1f),
                     onSuggestion = vm::send,
                     onRetry = vm::retry,
-                    onAdjust = vm::adjust,
                     onSaveProfile = vm::saveProfile,
                     onPickImage = onPickImage,
                     onSketch = onSketch,
@@ -262,25 +260,21 @@ private fun Conversation(
     modifier: Modifier = Modifier,
     onSuggestion: (String) -> Unit,
     onRetry: () -> Unit,
-    onAdjust: (MeasureId, Double) -> Unit,
     onSaveProfile: () -> Unit,
     onPickImage: () -> Unit,
     onSketch: () -> Unit,
     onExport: (ExportFormat) -> Unit,
 ) {
     val listState = rememberLazyListState()
-    val lastUser = state.messages.lastOrNull { it.role == FlowRole.USER }
-    var arrived by remember { mutableStateOf(false) }
+    // 进入页面时滚到最后一条；之后每多一条消息也滚到最后一条，看得到模型的回复
     LaunchedEffect(state.messages.size, state.busy) {
-        if (state.messages.isEmpty()) return@LaunchedEffect
-        // 在量体卡上加减引出的那一轮不滚，正在调整的卡片留在原处；刚进入页面时不受这条限制
-        if (!arrived || lastUser?.viaModule != true) listState.animateScrollToItem(state.messages.lastIndex)
-        arrived = true
+        if (state.messages.isNotEmpty()) listState.animateScrollToItem(state.messages.lastIndex)
     }
 
     // 快捷回复只显示在最后一条模型回复下面
     val lastReply = state.messages.lastOrNull { it.role == FlowRole.ASSISTANT && !it.error }?.id
-    // 同一种数据卡只完整显示最后一张，之前的收成一行，免得对话被长表格撑满
+    // 同一种数据卡只完整显示最后一张，之前的收成一行，免得对话被长表格撑满。
+    // 旧记录里有加减按钮引出的回复（viaModule），它们不当作卡片所在：整张卡片留在原来那条回复上
     val lastMeasurements = state.messages.lastOrNull { it.card?.measurements != null && !it.viaModule }?.id
     // 制版数据卡显示的是当前最新的制版数据，只留最后给出的那一张
     val lastPattern = state.messages.lastOrNull { it.card?.pattern != null && !it.viaModule }?.id
@@ -305,10 +299,7 @@ private fun Conversation(
         profile = state.profile,
         userProfile = state.userProfile,
         profileEditable = state.stage == FlowStage.INFO,
-        measureEditable = state.stage == FlowStage.MEASURE,
-        sync = state.measureSync,
         onSuggestion = onSuggestion,
-        onAdjust = onAdjust,
         onRetry = onRetry,
         onSaveProfile = onSaveProfile,
         patternEditable = state.stage == FlowStage.PATTERN,
@@ -330,7 +321,7 @@ private fun Conversation(
             MessageItem(
                 message = message,
                 withSuggestions = !state.busy && message.id == lastReply,
-                // 完整显示的卡片上是当前最新的数据，在卡片上改过的也在这里
+                // 完整显示的卡片上是当前最新的数据
                 profileModule = state.profile.takeIf { message.id == lastProfile && message.role == FlowRole.ASSISTANT },
                 measureModule = state.measurements.takeIf { message.id == lastMeasurements },
                 patternModule = state.pattern.takeIf { message.id == lastPattern && message.role == FlowRole.ASSISTANT },
@@ -410,7 +401,7 @@ private fun MessageItem(
                     tryOn = tryOn,
                     save = save,
                     patternActions = patternActions,
-                    // 在量体卡上加减引出的回复不提示「最新结果在下方」：卡片就在它上面
+                    // 旧记录里由加减按钮引出的回复（viaModule）不提示「最新结果在下方」：整张卡片就在它上面
                     collapsed = !message.viaModule,
                     context = context,
                 )

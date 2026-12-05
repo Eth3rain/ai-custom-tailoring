@@ -24,13 +24,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Fullscreen
-import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,7 +41,6 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,12 +53,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -73,7 +66,6 @@ import com.eth3rain.customtailoring.domain.BodyMeasurements
 import com.eth3rain.customtailoring.domain.FlowCard
 import com.eth3rain.customtailoring.domain.FlowPattern
 import com.eth3rain.customtailoring.domain.FlowProfile
-import com.eth3rain.customtailoring.domain.MeasureEdits
 import com.eth3rain.customtailoring.domain.MeasureId
 import com.eth3rain.customtailoring.domain.Sex
 import com.eth3rain.customtailoring.domain.UserProfile
@@ -97,16 +89,11 @@ internal class CardContext(
     val userProfile: UserProfile,
     /** 资料阶段：可以直接填写、采用或者改。 */
     val profileEditable: Boolean,
-    /** 量体阶段：数据能加减。之后是定下来的结果，只能看。 */
-    val measureEditable: Boolean,
-    /** 量体卡上的改动同步给模型的进度。 */
-    val sync: MeasureSync,
     /** 制版阶段：可以发参考图、自己勾勒，或者用文字提要求。之后是定下来的结果，只能看。 */
     val patternEditable: Boolean,
     val onPickImage: () -> Unit,
     val onSketch: () -> Unit,
     val onSuggestion: (String) -> Unit,
-    val onAdjust: (MeasureId, Double) -> Unit,
     val onRetry: () -> Unit,
     val onSaveProfile: () -> Unit,
     /** 保存卡：点了某个格式，由页面去调系统的「保存到」。 */
@@ -381,8 +368,8 @@ private fun ProfileEditor(initial: FlowProfile, onSend: (String) -> Unit, onCanc
 // ───────────────────────── 量体数据卡 ─────────────────────────
 
 /**
- * 量体数据卡：上面是可以转动的三维人体，下面每一项都能加减，改了马上生效，人体跟着变。
- * 只在量体阶段能加减，之后是定下来的结果，只看。
+ * 量体数据卡：上面是可以转动的三维人体，下面是每一项数据，只读。
+ * 要调整哪一项，在对话里告诉模型；模型给出新的量体数据后，这张卡和人体跟着更新。
  */
 @Composable
 private fun MeasureCard(measurements: BodyMeasurements, context: CardContext) {
@@ -397,7 +384,12 @@ private fun MeasureCard(measurements: BodyMeasurements, context: CardContext) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("量体结果", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            if (context.measureEditable) SyncStatus(context.sync, onRetry = context.onRetry)
+            Text(
+                "想调整哪一项，在对话里直接说",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
         }
         Spacer(Modifier.height(8.dp))
         Box(
@@ -428,13 +420,7 @@ private fun MeasureCard(measurements: BodyMeasurements, context: CardContext) {
         }
         Spacer(Modifier.height(4.dp))
         MeasureId.entries.filter { measurements[it] != null }.forEach { id ->
-            StepperRow(
-                id,
-                measurements[id] ?: 0.0,
-                context.measureEditable,
-                onAdjust = context.onAdjust,
-                modifier = Modifier.padding(start = 8.dp),
-            )
+            MeasureRow(id, measurements[id] ?: 0.0, modifier = Modifier.padding(start = 8.dp))
         }
     }
 
@@ -442,8 +428,6 @@ private fun MeasureCard(measurements: BodyMeasurements, context: CardContext) {
         BodyDialog(
             measurements = measurements,
             sex = sex,
-            editable = context.measureEditable,
-            onAdjust = context.onAdjust,
             onDismiss = { zoomed = false },
         )
     }
@@ -459,82 +443,28 @@ internal fun RotateHint(modifier: Modifier = Modifier) {
     )
 }
 
-/** 量体卡上的改动同步给模型的进度。 */
+/** 一行数据：名称在左，数值靠右，各行的数值右缘对齐。 */
 @Composable
-private fun SyncStatus(sync: MeasureSync, onRetry: () -> Unit) {
-    when (sync) {
-        MeasureSync.NONE -> Unit
-        MeasureSync.PENDING -> SyncText("停手后同步给大模型", MaterialTheme.colorScheme.onSurfaceVariant)
-        MeasureSync.SYNCING -> Row(verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
-            Spacer(Modifier.width(6.dp))
-            SyncText("正在同步给大模型…", MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-
-        MeasureSync.SYNCED -> SyncText("已同步给大模型", MaterialTheme.colorScheme.primary)
-        MeasureSync.FAILED -> Row(verticalAlignment = Alignment.CenterVertically) {
-            SyncText("同步失败", MaterialTheme.colorScheme.error)
-            TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                Text("重试", style = MaterialTheme.typography.labelMedium)
-            }
-        }
-    }
-}
-
-@Composable
-private fun SyncText(text: String, color: Color) {
-    Text(text, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1)
-}
-
-/** 一行数据：名称，加减按钮，数值。数值占固定的宽度，加减的时候按钮不会左右跳。 */
-@Composable
-private fun StepperRow(
-    id: MeasureId,
-    value: Double,
-    editable: Boolean,
-    onAdjust: (MeasureId, Double) -> Unit,
-    modifier: Modifier = Modifier,
-    height: Dp = 36.dp,
-) {
+private fun MeasureRow(id: MeasureId, value: Double, modifier: Modifier = Modifier, height: Dp = 36.dp) {
     Row(modifier.fillMaxWidth().height(height), verticalAlignment = Alignment.CenterVertically) {
         Text(id.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        if (editable) StepButton(Icons.Outlined.Remove, "减小${id.label}") { onAdjust(id, -MeasureEdits.STEP) }
         Text(
             Formats.value(value, id.unit),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
-            textAlign = if (editable) TextAlign.Center else TextAlign.End,
             maxLines = 1,
-            modifier = Modifier.width(76.dp),
-        )
-        if (editable) StepButton(Icons.Outlined.Add, "增大${id.label}") { onAdjust(id, MeasureEdits.STEP) }
-    }
-}
-
-@Composable
-private fun StepButton(icon: ImageVector, label: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
-        Icon(
-            icon,
-            contentDescription = label,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier
-                .size(24.dp)
-                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
         )
     }
 }
 
 /**
- * 全屏看三维人体：人体更大，下面的数据和卡片上是同一份，量体阶段照样能加减。
- * 只读时也留着数据行（只是没有加减按钮）：三维区域的高度不随阶段变，人体和标注才不会被放大到出界。
+ * 全屏看三维人体：人体更大，下面的数据和卡片上是同一份，只读。
+ * 数据行一直留着：三维区域的高度才是固定的，人体和标注不会被放大到出界。
  */
 @Composable
 private fun BodyDialog(
     measurements: BodyMeasurements,
     sex: Sex,
-    editable: Boolean,
-    onAdjust: (MeasureId, Double) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val body = remember(measurements, sex) { BodyProfiles.from(measurements, sex) }
@@ -596,7 +526,7 @@ private fun BodyDialog(
                     contentPadding = PaddingValues(start = 20.dp, end = 12.dp, bottom = 12.dp),
                 ) {
                     items(rows, key = { it.name }) { id ->
-                        StepperRow(id, measurements[id] ?: 0.0, editable, onAdjust = onAdjust, height = 42.dp)
+                        MeasureRow(id, measurements[id] ?: 0.0, height = 42.dp)
                     }
                 }
             }
