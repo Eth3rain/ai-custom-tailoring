@@ -34,7 +34,6 @@ import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eth3rain.customtailoring.data.local.PhotoStore
 import com.eth3rain.customtailoring.domain.BodyMeasurements
@@ -76,7 +74,7 @@ import com.eth3rain.customtailoring.ui.components.fixAction
 
 /**
  * 对话流程页：选完照片、通过合规检查之后，量体、制版、试穿、保存都在这里和大模型对话完成。
- * 顶部是阶段条，中间是对话，底部可以发文字、发图片，右侧固定一个「下一步」。
+ * 顶部是阶段条，中间是对话，底部可以发文字、发图片。要进入下一步，用户自己说「下一步」，或者点模型给的快捷回复。
  * 回复下面的数据卡在 [FlowCards] 里；制版数据卡和展开图在 [PatternCard]。
  * [onSketch] 打开勾勒页：用户自己画个大概，再由大模型按图和文字来制版。
  */
@@ -190,15 +188,6 @@ fun FlowScreen(
                                 camera.launch(target.uri)
                             },
                         )
-                    },
-                    trailing = {
-                        FilledTonalButton(
-                            onClick = vm::advance,
-                            enabled = !state.busy && state.stage != FlowStage.DONE,
-                            contentPadding = PaddingValues(horizontal = 14.dp),
-                        ) {
-                            Text("下一步", maxLines = 1, overflow = TextOverflow.Clip)
-                        }
                     },
                 )
             }

@@ -85,9 +85,7 @@ fun ChatSuggestionChip(text: String, onClick: () -> Unit) {
     }
 }
 
-/**
- * 对话输入栏。[leading] 放在输入框左边（例如附件按钮），[trailing] 放在输入框和发送键之间。
- */
+/** 对话输入栏。[leading] 放在输入框左边（例如附件按钮），右边是发送键。 */
 @Composable
 fun ChatInputBar(
     value: String,
@@ -97,7 +95,6 @@ fun ChatInputBar(
     modifier: Modifier = Modifier,
     placeholder: String = "输入你的问题",
     leading: @Composable RowScope.() -> Unit = {},
-    trailing: @Composable RowScope.() -> Unit = {},
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -120,7 +117,6 @@ fun ChatInputBar(
                 enabled = enabled,
                 shape = MaterialTheme.shapes.large,
             )
-            trailing()
             IconButton(onClick = onSend, enabled = enabled && value.isNotBlank()) {
                 Icon(
                     Icons.AutoMirrored.Filled.Send,

@@ -190,9 +190,6 @@ class FlowViewModel(
 
     fun setInput(value: String) = _state.update { it.copy(input = value) }
 
-    /** 固定的「下一步」按钮。 */
-    fun advance() = send(ADVANCE_TEXT)
-
     fun send(raw: String) {
         val text = raw.trim()
         if (text.isEmpty() || _state.value.busy) return
@@ -536,8 +533,6 @@ class FlowViewModel(
     }
 
     private companion object {
-        const val ADVANCE_TEXT = "下一步"
-
         /** 一次最多带几张图。 */
         const val MAX_ATTACHMENTS = 4
 
