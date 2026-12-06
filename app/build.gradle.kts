@@ -49,7 +49,8 @@ android {
             ndk {
                 abiFilters += listOf("arm64-v8a")
             }
-            // 加 -PminifyDebug 让调试包也走 release 的混淆规则，用来在真机上验证混淆后是否正常
+            // 加 -PminifyDebug 让调试包也走 release 的规则文件（裁剪和优化），用来在真机上检查这一层是否正常；
+            // 调试包不改类名，类名混淆只有 assembleRelease 的正式包才能验证
             val minifyForCheck = providers.gradleProperty("minifyDebug").isPresent
             isMinifyEnabled = minifyForCheck
             isShrinkResources = minifyForCheck
