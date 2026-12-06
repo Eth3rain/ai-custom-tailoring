@@ -41,6 +41,12 @@ class AccountRepository(
 
     suspend fun usesDemo(): Boolean = usesDemo.invoke()
 
+    /** 现在是不是云端账户。社区里只有云端账户能发帖、关注、点赞、评论。 */
+    suspend fun isCloud(): Boolean {
+        ensureLoaded()
+        return _state.value.isCloud
+    }
+
     suspend fun register(nickname: String, email: String, password: String): CloudSession {
         val session = api.register(nickname.trim(), email.trim(), password)
         save(session)

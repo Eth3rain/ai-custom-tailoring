@@ -72,7 +72,23 @@ data class PostDraft(
     val allowAsExample: Boolean = false,
 )
 
-/** 社区数据仓库。后端接口还没有给出，目前只有本机实现。 */
+/**
+ * 社区操作的门槛：只有云端账户能发动态、关注别人、点赞和评论，本地账户只能浏览。
+ * 仓库写入之前和界面都用这一个判断。
+ */
+object CommunityAccess {
+
+    /** 按现在的账户，能不能发动态、关注、点赞、评论。 */
+    fun canInteract(account: AccountState): Boolean = account.isCloud
+
+    /** 本地账户点了这些操作时的提示。 */
+    const val SIGN_IN_HINT = "本地账户只能浏览社区，注册或登录云端账户后才能发动态、关注、点赞和评论"
+}
+
+/**
+ * 社区数据仓库。后端接口还没有给出，目前只有本机实现。
+ * 写入类的操作（发布、修改、删除、点赞、评论、关注）只有云端账户能做，本地账户只能浏览，见 [CommunityAccess]。
+ */
 interface CommunityRepository {
 
     /** 全部动态，最新的在前。 */
@@ -91,7 +107,8 @@ interface CommunityRepository {
 
     suspend fun post(id: String): Post?
 
-    suspend fun publish(draft: PostDraft): Post
+    /** 发布一条动态，返回发出去的那条；现在的账户不能发动态时返回 null。 */
+    suspend fun publish(draft: PostDraft): Post?
 
     /** 修改文字和示例授权；配图发布后不能更换。话题跟着新文字重新解析。 */
     suspend fun update(id: String, text: String, allowAsExample: Boolean)

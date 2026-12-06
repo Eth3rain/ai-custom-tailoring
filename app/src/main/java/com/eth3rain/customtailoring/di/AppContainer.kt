@@ -63,16 +63,17 @@ class AppContainer(app: Application) {
     /** 社区动态的配图单独存放，不和量体记录的照片混在一起。 */
     val postPhotos = PhotoStore(app, communityDir)
 
-    /** 社区数据。后端接口给出之前只有本机实现。 */
+    /** 账户：默认是本地账户，注册云端账户后保存登录状态。 */
+    val account = AccountRepository(File(app.filesDir, "account.json"), json, accountApi) { accountApi.usesDemo() }
+
+    /** 社区数据。后端接口给出之前只有本机实现；只有云端账户能发帖、关注、点赞、评论。 */
     val community = LocalCommunityRepository(
         communityFile = File(communityDir, "community.json"),
         json = json,
         deleteImage = postPhotos::delete,
         demoImages = { CommunityDemoImages.generate(File(communityDir, "demo")) },
+        canInteract = { account.isCloud() },
     )
-
-    /** 账户：默认是本地账户，注册云端账户后保存登录状态。 */
-    val account = AccountRepository(File(app.filesDir, "account.json"), json, accountApi) { accountApi.usesDemo() }
 
     val connectionTester = ConnectionTester(http)
 

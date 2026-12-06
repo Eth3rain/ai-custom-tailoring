@@ -36,6 +36,7 @@ import com.eth3rain.customtailoring.di.AppContainer
 import com.eth3rain.customtailoring.domain.CommunityUser
 import com.eth3rain.customtailoring.domain.Post
 import com.eth3rain.customtailoring.ui.appViewModel
+import com.eth3rain.customtailoring.ui.communityAccess
 import com.eth3rain.customtailoring.ui.components.EmptyState
 import com.eth3rain.customtailoring.ui.components.ScreenTitle
 import com.eth3rain.customtailoring.util.Formats
@@ -50,47 +51,66 @@ class MyPostsViewModel(private val container: AppContainer) : ViewModel() {
         .map { list -> list.filter { it.authorId == CommunityUser.ME } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** 现在的账户能不能发帖、关注、点赞、评论；本地账户只能浏览。 */
+    val canInteract = container.communityAccess(viewModelScope)
+
     init {
         viewModelScope.launch { container.community.ensureLoaded() }
     }
 
-    fun delete(id: String) {
+    /** 删除本人的动态。本地账户只能浏览，这时改为调用 [onRefused]。 */
+    fun delete(id: String, onRefused: () -> Unit = {}) {
+        if (!canInteract.value) return onRefused()
         viewModelScope.launch { container.community.delete(id) }
     }
 }
 
-/** 「我的」下的页面：本人发布过的动态，可以修改文字或删除。 */
+/**
+ * 「我的」下的页面：本人发布过的动态，可以修改文字或删除。
+ * 发布、修改、删除都要云端账户；本地账户只能浏览，点了会提示并带去账户页（[onSignIn]）。
+ */
 @Composable
 fun MyPostsScreen(
     onBack: () -> Unit,
     onEdit: (String) -> Unit,
     onCompose: () -> Unit,
+    onSignIn: () -> Unit,
 ) {
     val vm: MyPostsViewModel = appViewModel { MyPostsViewModel(it) }
     val posts by vm.posts.collectAsStateWithLifecycle()
+    val canInteract by vm.canInteract.collectAsStateWithLifecycle()
     val now = remember { System.currentTimeMillis() }
     var pendingDelete by remember { mutableStateOf<Post?>(null) }
+    val signIn = rememberSignInPrompt(onSignIn)
 
     Column(Modifier.fillMaxSize()) {
         ScreenTitle(
             title = "我的动态",
-            subtitle = if (posts.isEmpty()) "发布过的动态都在这里" else "共 ${posts.size} 条，可以修改文字或删除",
+            subtitle = when {
+                posts.isNotEmpty() -> "共 ${posts.size} 条，可以修改文字或删除"
+                canInteract -> "发布过的动态都在这里"
+                else -> "本地账户只能浏览社区，注册或登录云端账户后可以发布动态"
+            },
             onBack = onBack,
             actions = {
-                TextButton(onClick = onCompose) { Text("发布") }
+                TextButton(onClick = { if (canInteract) onCompose() else signIn() }) { Text("发布") }
             },
         )
 
         if (posts.isEmpty()) {
             EmptyState(
                 icon = Icons.Outlined.Edit,
-                title = "还没有发布过动态",
-                subtitle = "去社区分享你的第一件作品",
+                title = if (canInteract) "还没有发布过动态" else "云端账户才能发布动态",
+                subtitle = if (canInteract) {
+                    "去社区分享你的第一件作品"
+                } else {
+                    "本地账户只能浏览社区。注册或登录后，可以在这里发动态、修改和删除"
+                },
                 modifier = Modifier
                     .weight(1f)
                     .navigationBarsPadding(),
-                actionLabel = "去发布",
-                onAction = onCompose,
+                actionLabel = if (canInteract) "去发布" else "去注册或登录",
+                onAction = { if (canInteract) onCompose() else onSignIn() },
             )
         } else {
             LazyColumn(
@@ -100,13 +120,16 @@ fun MyPostsScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (!canInteract) {
+                    item(key = "sign-in") { SignInNotice(onSignIn = onSignIn) }
+                }
                 items(posts, key = { it.id }) { post ->
                     MyPostRow(
                         post = post,
                         timeLabel = Formats.relativeTime(post.createdAt, now),
-                        onOpen = { onEdit(post.id) },
-                        onEdit = { onEdit(post.id) },
-                        onDelete = { pendingDelete = post },
+                        onOpen = { if (canInteract) onEdit(post.id) else signIn() },
+                        onEdit = { if (canInteract) onEdit(post.id) else signIn() },
+                        onDelete = { if (canInteract) pendingDelete = post else signIn() },
                     )
                 }
             }

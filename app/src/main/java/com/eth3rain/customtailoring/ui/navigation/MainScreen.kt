@@ -174,6 +174,7 @@ fun MainScreen() {
                         ComposeScreen(
                             postId = entry.arguments?.getString("postId"),
                             onClose = ::back,
+                            onSignIn = { navController.navigate(Routes.ACCOUNT) },
                         )
                     }
                 }
@@ -184,6 +185,7 @@ fun MainScreen() {
                             onBack = ::back,
                             onEdit = { navController.navigate(Routes.compose(it)) },
                             onCompose = { navController.navigate(Routes.compose()) },
+                            onSignIn = { navController.navigate(Routes.ACCOUNT) },
                         )
                     }
                 }

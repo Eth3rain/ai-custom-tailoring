@@ -56,6 +56,7 @@ import com.eth3rain.customtailoring.domain.MAX_POST_TEXT
 import com.eth3rain.customtailoring.domain.PostDraft
 import com.eth3rain.customtailoring.domain.PostTopics
 import com.eth3rain.customtailoring.ui.appViewModel
+import com.eth3rain.customtailoring.ui.communityAccess
 import com.eth3rain.customtailoring.ui.components.BackTopBar
 import com.eth3rain.customtailoring.ui.components.EmptyState
 import com.eth3rain.customtailoring.ui.components.ErrorNotice
@@ -63,6 +64,8 @@ import com.eth3rain.customtailoring.ui.components.PhotoGrid
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -70,6 +73,8 @@ data class ComposeUiState(
     val loaded: Boolean = false,
     /** 要编辑的动态已经不存在。 */
     val missing: Boolean = false,
+    /** 现在的账户能不能发动态；本地账户只能浏览社区。 */
+    val canPublish: Boolean = true,
     val editingId: String? = null,
     val text: String = "",
     val imagePaths: List<String> = emptyList(),
@@ -83,7 +88,7 @@ data class ComposeUiState(
     val hasImages: Boolean get() = imagePaths.isNotEmpty()
 
     val canSubmit: Boolean
-        get() = loaded && !importing && !busy && (text.isNotBlank() || imagePaths.isNotEmpty())
+        get() = loaded && canPublish && !importing && !busy && (text.isNotBlank() || imagePaths.isNotEmpty())
 }
 
 class ComposeViewModel(
@@ -109,6 +114,10 @@ class ComposeViewModel(
                 )
             }
         }
+        // 只有云端账户能发动态：登录、退出之后跟着变
+        container.communityAccess(viewModelScope)
+            .onEach { allowed -> _state.update { it.copy(canPublish = allowed) } }
+            .launchIn(viewModelScope)
     }
 
     fun setText(value: String) {
@@ -183,11 +192,12 @@ class ComposeViewModel(
     }
 }
 
-/** 发布或编辑一条动态。 */
+/** 发布或编辑一条动态。只有云端账户能发动态：本地账户进来时发布按钮不可用，页面上给出原因（[onSignIn] 进入账户页）。 */
 @Composable
 fun ComposeScreen(
     postId: String?,
     onClose: () -> Unit,
+    onSignIn: () -> Unit,
 ) {
     val vm: ComposeViewModel = appViewModel(key = "compose") { ComposeViewModel(it, postId) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -245,6 +255,11 @@ fun ComposeScreen(
                     .navigationBarsPadding(),
             ) {
                 Spacer(Modifier.height(12.dp))
+                // 本地账户只能浏览社区：发布按钮不可用，这里给出原因和去账户页的入口
+                if (!state.canPublish) {
+                    SignInNotice(onSignIn = onSignIn)
+                    Spacer(Modifier.height(12.dp))
+                }
                 OutlinedTextField(
                     value = state.text,
                     onValueChange = vm::setText,

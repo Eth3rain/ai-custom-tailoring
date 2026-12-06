@@ -35,6 +35,7 @@ import com.eth3rain.customtailoring.domain.CommunityQueries
 import com.eth3rain.customtailoring.domain.CommunityUser
 import com.eth3rain.customtailoring.domain.Post
 import com.eth3rain.customtailoring.ui.appViewModel
+import com.eth3rain.customtailoring.ui.communityAccess
 import com.eth3rain.customtailoring.ui.components.BackTopBar
 import com.eth3rain.customtailoring.ui.components.EmptyState
 import com.eth3rain.customtailoring.ui.navigation.Routes
@@ -91,6 +92,9 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
 
     val profile = container.profile.profile
 
+    /** 现在的账户能不能发帖、关注、点赞、评论；本地账户只能浏览。 */
+    val canInteract = container.communityAccess(viewModelScope)
+
     init {
         viewModelScope.launch {
             community.ensureLoaded()
@@ -102,11 +106,15 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         _query.value = value.take(MAX_QUERY)
     }
 
-    fun toggleFollow(userId: String) {
+    /** 关注或取消关注。本地账户只能浏览，这时改为调用 [onRefused]。 */
+    fun toggleFollow(userId: String, onRefused: () -> Unit = {}) {
+        if (!canInteract.value) return onRefused()
         viewModelScope.launch { community.toggleFollow(userId) }
     }
 
-    fun toggleLike(id: String) {
+    /** 点赞或取消点赞。本地账户只能浏览，这时改为调用 [onRefused]。 */
+    fun toggleLike(id: String, onRefused: () -> Unit = {}) {
+        if (!canInteract.value) return onRefused()
         viewModelScope.launch { community.toggleLike(id) }
     }
 }
@@ -123,8 +131,11 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     val comments by vm.comments.collectAsStateWithLifecycle()
     val following by vm.following.collectAsStateWithLifecycle()
     val profile by vm.profile.collectAsStateWithLifecycle()
+    val canInteract by vm.canInteract.collectAsStateWithLifecycle()
     val counts = remember(comments) { commentCounts(comments) }
     val now = remember { System.currentTimeMillis() }
+    // 本地账户只能浏览：点了关注、点赞，提示并带去账户页
+    val signIn = rememberSignInPrompt { onOpen(Routes.ACCOUNT) }
 
     Column(
         Modifier
@@ -165,13 +176,22 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                     item(key = "hot-topics") { WrappedTopics(hotTopics) { onOpen(Routes.topic(it)) } }
                 }
                 if (suggested.isNotEmpty()) {
-                    item(key = "suggested-title") { SectionLabel("推荐的创作者", "点「关注」后，他们的动态会出现在社区的「关注」栏目里") }
+                    item(key = "suggested-title") {
+                        SectionLabel(
+                            "推荐的创作者",
+                            if (canInteract) {
+                                "点「关注」后，他们的动态会出现在社区的「关注」栏目里"
+                            } else {
+                                "本地账户只能浏览社区，注册或登录云端账户后才能关注"
+                            },
+                        )
+                    }
                     items(suggested, key = { "user/${it.id}" }) { user ->
                         UserRow(
                             user = user,
                             following = user.id in following,
                             onClick = { onOpen(Routes.user(user.id)) },
-                            onFollow = { vm.toggleFollow(user.id) },
+                            onFollow = { vm.toggleFollow(user.id, signIn) },
                         )
                     }
                 }
@@ -197,7 +217,7 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                             user = user,
                             following = user.id in following,
                             onClick = { onOpen(Routes.user(user.id)) },
-                            onFollow = { vm.toggleFollow(user.id) },
+                            onFollow = { vm.toggleFollow(user.id, signIn) },
                         )
                     }
                 }
@@ -210,12 +230,12 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                             timeLabel = Formats.relativeTime(post.createdAt, now),
                             commentCount = counts[post.id] ?: 0,
                             isFollowing = post.authorId in following,
-                            onLike = { vm.toggleLike(post.id) },
+                            onLike = { vm.toggleLike(post.id, signIn) },
                             onComment = { onOpen(Routes.post(post.id)) },
                             onOpen = { onOpen(Routes.post(post.id)) },
                             onOpenAuthor = { onOpen(Routes.user(post.authorId)) },
                             onTopic = { onOpen(Routes.topic(it)) },
-                            onFollow = { vm.toggleFollow(post.authorId) },
+                            onFollow = { vm.toggleFollow(post.authorId, signIn) },
                         )
                     }
                 }
@@ -236,6 +256,8 @@ fun TopicScreen(topic: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
     val counts = remember(comments) { commentCounts(comments) }
     val shown = remember(posts, topic) { CommunityQueries.inTopic(posts, topic) }
     val now = remember { System.currentTimeMillis() }
+    // 本地账户只能浏览：点了点赞、关注，提示并带去账户页
+    val signIn = rememberSignInPrompt { onOpen(Routes.ACCOUNT) }
 
     Column(Modifier.fillMaxSize()) {
         BackTopBar(title = "#$topic", onBack = onBack)
@@ -257,12 +279,12 @@ fun TopicScreen(topic: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
                     timeLabel = Formats.relativeTime(post.createdAt, now),
                     commentCount = counts[post.id] ?: 0,
                     isFollowing = post.authorId in following,
-                    onLike = { vm.toggleLike(post.id) },
+                    onLike = { vm.toggleLike(post.id, signIn) },
                     onComment = { onOpen(Routes.post(post.id)) },
                     onOpen = { onOpen(Routes.post(post.id)) },
                     onOpenAuthor = { onOpen(Routes.user(post.authorId)) },
                     onTopic = { onOpen(Routes.topic(it)) },
-                    onFollow = { vm.toggleFollow(post.authorId) },
+                    onFollow = { vm.toggleFollow(post.authorId, signIn) },
                 )
             }
         }

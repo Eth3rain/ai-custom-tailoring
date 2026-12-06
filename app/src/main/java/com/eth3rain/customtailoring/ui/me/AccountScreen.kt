@@ -263,7 +263,7 @@ private fun AccountCard(account: AccountState) {
                 Text("未登录云端账户", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "不登录也能使用全部功能。个人资料、量体记录和动态都保存在这台手机上。",
+                    "不登录也能量体、制版、试穿、保存和浏览社区。个人资料和量体记录都保存在这台手机上。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -277,7 +277,7 @@ private fun LocalPanel(state: AccountUiState, onRegister: () -> Unit, onLogin: (
     Text("云端账户（选填）", style = MaterialTheme.typography.titleMedium)
     Spacer(Modifier.height(4.dp))
     Text(
-        "注册后换一台手机也能登录同一个账户。",
+        "注册后换一台手机也能登录同一个账户。要在社区发动态、关注、点赞和评论，需要云端账户。",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

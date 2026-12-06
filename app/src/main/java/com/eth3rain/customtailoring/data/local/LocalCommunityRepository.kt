@@ -35,6 +35,7 @@ data class CommunityData(
 /**
  * 社区数据的本机实现：全部数据存为应用私有目录下的一个 JSON 文件。
  * 后端接口给出之前，发布、修改、删除、点赞、评论、关注都只发生在本机。
+ * 这些写入只有云端账户能做，本地账户只能浏览：[canInteract] 返回否时，写入类的操作什么都不改。
  */
 class LocalCommunityRepository(
     communityFile: File,
@@ -43,6 +44,8 @@ class LocalCommunityRepository(
     private val deleteImage: (String) -> Unit = {},
     /** 第一次打开时给演示动态配图：返回「图片键 → 文件路径」。画不出来就不配图。 */
     private val demoImages: suspend () -> Map<String, String> = { emptyMap() },
+    /** 现在的账户能不能在社区里发帖、关注、点赞、评论。 */
+    private val canInteract: suspend () -> Boolean = { true },
 ) : CommunityRepository {
 
     private val store = JsonFileStore(communityFile, CommunityData.serializer(), json) { CommunityData() }
@@ -72,7 +75,9 @@ class LocalCommunityRepository(
         return _posts.value.firstOrNull { it.id == id }
     }
 
-    override suspend fun publish(draft: PostDraft): Post {
+    override suspend fun publish(draft: PostDraft): Post? {
+        // 本地账户只能浏览社区
+        if (!canInteract()) return null
         val text = draft.text.trim().take(MAX_POST_TEXT)
         val images = draft.imagePaths.take(MAX_POST_IMAGES)
         val post = Post(
@@ -90,6 +95,7 @@ class LocalCommunityRepository(
     }
 
     override suspend fun update(id: String, text: String, allowAsExample: Boolean) {
+        if (!canInteract()) return
         val clean = text.trim().take(MAX_POST_TEXT)
         change { data ->
             data.copy(
@@ -110,6 +116,7 @@ class LocalCommunityRepository(
     }
 
     override suspend fun delete(id: String) {
+        if (!canInteract()) return
         var removed: Post? = null
         change { data ->
             // 只能删自己的动态
@@ -127,6 +134,7 @@ class LocalCommunityRepository(
     }
 
     override suspend fun toggleLike(id: String) {
+        if (!canInteract()) return
         change { data ->
             data.copy(
                 posts = data.posts.map {
@@ -142,6 +150,7 @@ class LocalCommunityRepository(
     }
 
     override suspend fun addComment(postId: String, text: String): Comment? {
+        if (!canInteract()) return null
         val clean = text.trim().take(MAX_COMMENT_TEXT)
         if (clean.isEmpty()) return null
         val comment = Comment(
@@ -162,11 +171,14 @@ class LocalCommunityRepository(
     }
 
     override suspend fun deleteComment(id: String) {
+        if (!canInteract()) return
         change { data -> data.copy(comments = data.comments.filterNot { it.id == id && isMine(it) }) }
     }
 
     override suspend fun toggleFollow(userId: String): Boolean {
         if (userId == CommunityUser.ME) return false
+        // 不能关注时原样返回现在有没有关注
+        if (!canInteract()) return userId in _following.value
         var nowFollowing = false
         change { data ->
             val next = if (userId in data.following) data.following - userId else data.following + userId

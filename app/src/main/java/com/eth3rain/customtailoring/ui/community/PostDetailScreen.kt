@@ -50,6 +50,7 @@ import com.eth3rain.customtailoring.domain.CommunityUser
 import com.eth3rain.customtailoring.domain.MAX_COMMENT_TEXT
 import com.eth3rain.customtailoring.domain.Post
 import com.eth3rain.customtailoring.ui.appViewModel
+import com.eth3rain.customtailoring.ui.communityAccess
 import com.eth3rain.customtailoring.ui.components.Avatar
 import com.eth3rain.customtailoring.ui.components.BackTopBar
 import com.eth3rain.customtailoring.ui.components.EmptyState
@@ -84,6 +85,9 @@ class PostDetailViewModel(
 
     val profile = container.profile.profile
 
+    /** 现在的账户能不能发帖、关注、点赞、评论；本地账户只能浏览。 */
+    val canInteract = container.communityAccess(viewModelScope)
+
     private val _missing = MutableStateFlow(false)
 
     /** 这条动态已经被删掉。 */
@@ -97,24 +101,30 @@ class PostDetailViewModel(
         }
     }
 
-    fun toggleLike() {
+    /** 点赞或取消点赞。本地账户只能浏览，这时改为调用 [onRefused]。 */
+    fun toggleLike(onRefused: () -> Unit = {}) {
+        if (!canInteract.value) return onRefused()
         viewModelScope.launch { community.toggleLike(postId) }
     }
 
-    fun toggleFollow(userId: String) {
+    /** 关注或取消关注。本地账户只能浏览，这时改为调用 [onRefused]。 */
+    fun toggleFollow(userId: String, onRefused: () -> Unit = {}) {
+        if (!canInteract.value) return onRefused()
         viewModelScope.launch { community.toggleFollow(userId) }
     }
 
-    fun addComment(text: String, onAdded: () -> Unit) {
+    fun addComment(text: String, onAdded: () -> Unit, onRefused: () -> Unit = {}) {
+        if (!canInteract.value) return onRefused()
         viewModelScope.launch { if (community.addComment(postId, text) != null) onAdded() }
     }
 
     fun deleteComment(id: String) {
+        if (!canInteract.value) return
         viewModelScope.launch { community.deleteComment(id) }
     }
 }
 
-/** 动态详情：完整的动态、全部评论，底下是评论输入框。 */
+/** 动态详情：完整的动态、全部评论，底下是评论输入框（本地账户只能浏览，那里换成去注册或登录的入口）。 */
 @Composable
 fun PostDetailScreen(
     postId: String,
@@ -128,7 +138,10 @@ fun PostDetailScreen(
     val users by vm.users.collectAsStateWithLifecycle()
     val profile by vm.profile.collectAsStateWithLifecycle()
     val following by vm.following.collectAsStateWithLifecycle()
+    val canInteract by vm.canInteract.collectAsStateWithLifecycle()
     val now = remember { System.currentTimeMillis() }
+    // 本地账户只能浏览：点了点赞、关注，提示并带去账户页
+    val signIn = rememberSignInPrompt { onOpen(Routes.ACCOUNT) }
 
     var draft by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -178,13 +191,13 @@ fun PostDetailScreen(
                             timeLabel = Formats.relativeTime(current.createdAt, now),
                             commentCount = comments.size,
                             isFollowing = current.authorId in following,
-                            onLike = vm::toggleLike,
+                            onLike = { vm.toggleLike(signIn) },
                             // 已经在详情页里了
                             onComment = {},
                             onOpen = {},
                             onOpenAuthor = { onOpen(Routes.user(current.authorId)) },
                             onTopic = { onOpen(Routes.topic(it)) },
-                            onFollow = { vm.toggleFollow(current.authorId) },
+                            onFollow = { vm.toggleFollow(current.authorId, signIn) },
                         )
                     }
 
@@ -202,7 +215,8 @@ fun PostDetailScreen(
                             author = authorOf(comment.authorId, profile.displayName, profile.avatarPath, users),
                             timeLabel = Formats.relativeTime(comment.createdAt, now),
                             onOpenAuthor = { onOpen(Routes.user(comment.authorId)) },
-                            onDelete = if (comment.authorId == CommunityUser.ME) {
+                            // 删除自己的评论也要云端账户
+                            onDelete = if (comment.authorId == CommunityUser.ME && canInteract) {
                                 { vm.deleteComment(comment.id) }
                             } else {
                                 null
@@ -211,11 +225,23 @@ fun PostDetailScreen(
                     }
                 }
 
-                CommentInput(
-                    value = draft,
-                    onChange = { draft = it.take(MAX_COMMENT_TEXT) },
-                    onSend = { vm.addComment(draft) { draft = "" } },
-                )
+                // 本地账户只能浏览：评论输入框换成去注册或登录的入口
+                if (canInteract) {
+                    CommentInput(
+                        value = draft,
+                        onChange = { draft = it.take(MAX_COMMENT_TEXT) },
+                        onSend = { vm.addComment(draft, onAdded = { draft = "" }, onRefused = signIn) },
+                    )
+                } else {
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        SignInNotice(
+                            modifier = Modifier
+                                .navigationBarsPadding()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            onSignIn = { onOpen(Routes.ACCOUNT) },
+                        )
+                    }
+                }
             }
         }
     }

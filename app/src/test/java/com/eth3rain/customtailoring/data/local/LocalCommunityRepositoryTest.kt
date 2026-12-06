@@ -35,11 +35,12 @@ class LocalCommunityRepositoryTest {
 
     private fun file() = File(folder.root, "community.json")
 
-    private fun repository() = LocalCommunityRepository(
+    private fun repository(cloud: Boolean = true) = LocalCommunityRepository(
         communityFile = file(),
         json = AppJson,
         deleteImage = { deleted.add(it) },
         demoImages = { images },
+        canInteract = { cloud },
     )
 
     @Test
@@ -82,7 +83,7 @@ class LocalCommunityRepositoryTest {
         val repository = repository()
         repository.ensureLoaded()
 
-        val post = repository.publish(PostDraft("  我的第二件衬衫。#衬衫  ", listOf("/img/mine.jpg"), allowAsExample = true))
+        val post = repository.publish(PostDraft("  我的第二件衬衫。#衬衫  ", listOf("/img/mine.jpg"), allowAsExample = true))!!
 
         assertEquals("我的第二件衬衫。#衬衫", post.text)
         assertEquals(listOf("衬衫"), post.topics)
@@ -101,7 +102,7 @@ class LocalCommunityRepositoryTest {
                 text = "长".repeat(MAX_POST_TEXT + 50),
                 imagePaths = (1..MAX_POST_IMAGES + 3).map { "/img/$it.jpg" },
             ),
-        )
+        )!!
 
         assertEquals(MAX_POST_TEXT, post.text.length)
         assertEquals(MAX_POST_IMAGES, post.imagePaths.size)
@@ -111,7 +112,7 @@ class LocalCommunityRepositoryTest {
     fun `consent needs photos`() = runTest {
         val repository = repository()
 
-        val post = repository.publish(PostDraft("没有照片的动态", allowAsExample = true))
+        val post = repository.publish(PostDraft("没有照片的动态", allowAsExample = true))!!
 
         assertFalse(post.allowAsExample)
         assertFalse(post.isExample)
@@ -120,7 +121,7 @@ class LocalCommunityRepositoryTest {
     @Test
     fun `editing replaces the text, re-parses topics and can withdraw consent`() = runTest {
         val repository = repository()
-        val post = repository.publish(PostDraft("原来说的是衬衫 #衬衫", listOf("/img/mine.jpg"), allowAsExample = true))
+        val post = repository.publish(PostDraft("原来说的是衬衫 #衬衫", listOf("/img/mine.jpg"), allowAsExample = true))!!
 
         repository.update(post.id, "后来改成了西装 #西装", allowAsExample = false)
 
@@ -148,7 +149,7 @@ class LocalCommunityRepositoryTest {
     @Test
     fun `deleting a post removes it and deletes images nobody else uses`() = runTest {
         val repository = repository()
-        val shared = repository.publish(PostDraft("共用一张图", listOf("/img/shared.jpg", "/img/only-mine.jpg")))
+        val shared = repository.publish(PostDraft("共用一张图", listOf("/img/shared.jpg", "/img/only-mine.jpg")))!!
         repository.publish(PostDraft("另一条也用了这张图", listOf("/img/shared.jpg")))
 
         repository.delete(shared.id)
@@ -161,7 +162,7 @@ class LocalCommunityRepositoryTest {
     @Test
     fun `everything survives a restart`() = runTest {
         val repository = repository()
-        val post = repository.publish(PostDraft("要留着的动态", listOf("/img/mine.jpg"), allowAsExample = true))
+        val post = repository.publish(PostDraft("要留着的动态", listOf("/img/mine.jpg"), allowAsExample = true))!!
 
         val restarted = repository()
         restarted.ensureLoaded()
@@ -211,7 +212,7 @@ class LocalCommunityRepositoryTest {
     @Test
     fun `the like count never drops below zero`() = runTest {
         val repository = repository()
-        val post = repository.publish(PostDraft("没有赞的动态", listOf("/img/mine.jpg")))
+        val post = repository.publish(PostDraft("没有赞的动态", listOf("/img/mine.jpg")))!!
         // 点赞、取消各一次之后再取消一次，不该出现负数
         repository.toggleLike(post.id)
         repository.toggleLike(post.id)
@@ -265,7 +266,7 @@ class LocalCommunityRepositoryTest {
     @Test
     fun `deleting a post takes its comments along`() = runTest {
         val repository = repository()
-        val post = repository.publish(PostDraft("带评论的动态"))
+        val post = repository.publish(PostDraft("带评论的动态"))!!
         repository.addComment(post.id, "第一条")
         repository.addComment("p1", "别处的评论")
         val elsewhere = repository.comments.value.count { it.postId == "p1" }
@@ -307,6 +308,52 @@ class LocalCommunityRepositoryTest {
         assertFalse(repository.toggleFollow(CommunityUser.ME))
 
         assertFalse(CommunityUser.ME in repository.following.value)
+    }
+
+    @Test
+    fun `a local account can only browse`() = runTest {
+        var cloud = false
+        val repository = LocalCommunityRepository(
+            communityFile = file(),
+            json = AppJson,
+            deleteImage = { deleted.add(it) },
+            demoImages = { images },
+            canInteract = { cloud },
+        )
+        repository.ensureLoaded()
+        val posts = repository.posts.value
+        val users = repository.users.value
+        val comments = repository.comments.value
+
+        assertNull(repository.publish(PostDraft("本地账户想发的动态")))
+        repository.toggleLike("p1")
+        repository.toggleFollow("u_mu")
+        assertNull(repository.addComment("p1", "本地账户想发的评论"))
+        repository.deleteComment(comments.first().id)
+        repository.delete("p1")
+        repository.update("p1", "改不掉", allowAsExample = true)
+
+        // 什么都没变，也没有图片被删
+        assertEquals(posts, repository.posts.value)
+        assertEquals(users, repository.users.value)
+        assertEquals(comments, repository.comments.value)
+        assertTrue(repository.following.value.isEmpty())
+        assertTrue(deleted.isEmpty())
+
+        // 登录云端账户之后，同样的操作就生效了
+        cloud = true
+
+        assertNotNull(repository.publish(PostDraft("登录后发的动态")))
+        repository.toggleLike("p1")
+        assertTrue(repository.post("p1")!!.liked)
+        assertTrue(repository.toggleFollow("u_mu"))
+        assertNotNull(repository.addComment("p1", "登录后发的评论"))
+
+        // 退出登录之后关注关系还在；这时问「关注了没有」如实回答，不会被取消
+        cloud = false
+
+        assertTrue(repository.toggleFollow("u_mu"))
+        assertTrue("u_mu" in repository.following.value)
     }
 
     @Test

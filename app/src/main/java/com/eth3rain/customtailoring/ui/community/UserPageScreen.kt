@@ -33,6 +33,7 @@ import com.eth3rain.customtailoring.domain.CommunityQueries
 import com.eth3rain.customtailoring.domain.CommunityUser
 import com.eth3rain.customtailoring.domain.Post
 import com.eth3rain.customtailoring.ui.appViewModel
+import com.eth3rain.customtailoring.ui.communityAccess
 import com.eth3rain.customtailoring.ui.components.Avatar
 import com.eth3rain.customtailoring.ui.components.BackTopBar
 import com.eth3rain.customtailoring.ui.components.InfoChip
@@ -70,6 +71,9 @@ class UserPageViewModel(
 
     val profile = container.profile.profile
 
+    /** 现在的账户能不能发帖、关注、点赞、评论；本地账户只能浏览。 */
+    val canInteract = container.communityAccess(viewModelScope)
+
     init {
         viewModelScope.launch {
             community.ensureLoaded()
@@ -77,11 +81,15 @@ class UserPageViewModel(
         }
     }
 
-    fun toggleLike(id: String) {
+    /** 点赞或取消点赞。本地账户只能浏览，这时改为调用 [onRefused]。 */
+    fun toggleLike(id: String, onRefused: () -> Unit = {}) {
+        if (!canInteract.value) return onRefused()
         viewModelScope.launch { community.toggleLike(id) }
     }
 
-    fun toggleFollow() {
+    /** 关注或取消关注。本地账户只能浏览，这时改为调用 [onRefused]。 */
+    fun toggleFollow(onRefused: () -> Unit = {}) {
+        if (!canInteract.value) return onRefused()
         viewModelScope.launch { community.toggleFollow(userId) }
     }
 }
@@ -102,6 +110,8 @@ fun UserPageScreen(
     val profile by vm.profile.collectAsStateWithLifecycle()
     val counts = remember(comments) { commentCounts(comments) }
     val now = remember { System.currentTimeMillis() }
+    // 本地账户只能浏览：点了关注、点赞，提示并带去账户页
+    val signIn = rememberSignInPrompt { onOpen(Routes.ACCOUNT) }
 
     // 本人没有社区资料，用个人资料里的昵称、头像和简介
     val nickname = if (vm.isMe) profile.displayName else user?.nickname ?: "用户"
@@ -124,7 +134,7 @@ fun UserPageScreen(
                     followers = if (vm.isMe) null else user?.followers ?: 0,
                     isMe = vm.isMe,
                     following = following,
-                    onFollow = vm::toggleFollow,
+                    onFollow = { vm.toggleFollow(signIn) },
                 )
             }
 
@@ -149,13 +159,13 @@ fun UserPageScreen(
                     timeLabel = Formats.relativeTime(post.createdAt, now),
                     commentCount = counts[post.id] ?: 0,
                     isFollowing = following,
-                    onLike = { vm.toggleLike(post.id) },
+                    onLike = { vm.toggleLike(post.id, signIn) },
                     onComment = { onOpen(Routes.post(post.id)) },
                     onOpen = { onOpen(Routes.post(post.id)) },
                     // 已经在这个人的主页上
                     onOpenAuthor = {},
                     onTopic = { onOpen(Routes.topic(it)) },
-                    onFollow = vm::toggleFollow,
+                    onFollow = { vm.toggleFollow(signIn) },
                 )
             }
         }

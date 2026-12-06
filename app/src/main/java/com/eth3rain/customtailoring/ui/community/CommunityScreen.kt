@@ -52,6 +52,7 @@ import com.eth3rain.customtailoring.domain.CommunityQueries
 import com.eth3rain.customtailoring.domain.CommunityUser
 import com.eth3rain.customtailoring.domain.Post
 import com.eth3rain.customtailoring.ui.appViewModel
+import com.eth3rain.customtailoring.ui.communityAccess
 import com.eth3rain.customtailoring.ui.components.EmptyState
 import com.eth3rain.customtailoring.ui.navigation.Routes
 import com.eth3rain.customtailoring.util.Formats
@@ -70,6 +71,9 @@ class CommunityViewModel(private val container: AppContainer) : ViewModel() {
     val following = container.community.following
     val profile = container.profile.profile
 
+    /** 现在的账户能不能发帖、关注、点赞、评论；本地账户只能浏览。 */
+    val canInteract = container.communityAccess(viewModelScope)
+
     /** 热门话题。 */
     val hotTopics: StateFlow<List<String>> = posts
         .map { CommunityQueries.hotTopics(it) }
@@ -87,11 +91,15 @@ class CommunityViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun toggleLike(id: String) {
+    /** 点赞或取消点赞。本地账户只能浏览，这时改为调用 [onRefused]。 */
+    fun toggleLike(id: String, onRefused: () -> Unit = {}) {
+        if (!canInteract.value) return onRefused()
         viewModelScope.launch { container.community.toggleLike(id) }
     }
 
-    fun toggleFollow(userId: String) {
+    /** 关注或取消关注。本地账户只能浏览，这时改为调用 [onRefused]。 */
+    fun toggleFollow(userId: String, onRefused: () -> Unit = {}) {
+        if (!canInteract.value) return onRefused()
         viewModelScope.launch { container.community.toggleFollow(userId) }
     }
 }
@@ -112,7 +120,7 @@ fun authorOf(authorId: String, nickname: String, avatarPath: String?, users: Map
 fun authorOf(post: Post, nickname: String, avatarPath: String?, users: Map<String, CommunityUser>): PostAuthor =
     authorOf(post.authorId, nickname, avatarPath, users)
 
-/** 列表里的一条动态：带点赞、评论栏和关注按钮。 */
+/** 列表里的一条动态：带点赞、评论栏和关注按钮。[onLike] 和 [onFollow] 由页面决定本地账户点了之后怎么办。 */
 @Composable
 fun FeedPostCard(
     post: Post,
@@ -154,9 +162,12 @@ fun CommunityScreen(onOpen: (String) -> Unit) {
     val following by vm.following.collectAsStateWithLifecycle()
     val hotTopics by vm.hotTopics.collectAsStateWithLifecycle()
     val followingPosts by vm.followingPosts.collectAsStateWithLifecycle()
+    val canInteract by vm.canInteract.collectAsStateWithLifecycle()
     val counts = remember(comments) { commentCounts(comments) }
     // 进入页面时取一次当前时间，滚动过程中「x 分钟前」不会跳来跳去
     val now = remember { System.currentTimeMillis() }
+    // 本地账户只能浏览：点了发帖、点赞、关注，提示并带去账户页
+    val signIn = rememberSignInPrompt { onOpen(Routes.ACCOUNT) }
 
     var tab by rememberSaveable { mutableStateOf(FeedTab.RECOMMEND) }
     val shown = if (tab == FeedTab.RECOMMEND) posts else followingPosts
@@ -167,7 +178,7 @@ fun CommunityScreen(onOpen: (String) -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         CommunityHeader(
-            onCompose = { onOpen(Routes.compose()) },
+            onCompose = { if (canInteract) onOpen(Routes.compose()) else signIn() },
             onSearch = { onOpen(Routes.SEARCH) },
         )
 
@@ -197,6 +208,11 @@ fun CommunityScreen(onOpen: (String) -> Unit) {
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // 本地账户只能浏览：列表顶上常驻一条提示，点「去注册或登录」进入账户页
+            if (!canInteract) {
+                item(key = "sign-in") { SignInNotice(onSignIn = { onOpen(Routes.ACCOUNT) }) }
+            }
+
             if (tab == FeedTab.RECOMMEND && hotTopics.isNotEmpty()) {
                 item(key = "topics") {
                     HotTopics(hotTopics) { onOpen(Routes.topic(it)) }
@@ -205,13 +221,18 @@ fun CommunityScreen(onOpen: (String) -> Unit) {
 
             if (shown.isEmpty()) {
                 item(key = "empty") {
+                    // 本地账户只能浏览：关注、点赞、评论都要先注册或登录云端账户
                     EmptyState(
                         icon = Icons.Outlined.GroupAdd,
-                        title = "还没有关注的人",
-                        subtitle = "点别人名字右边的「关注」，他们的新动态就会出现在这里",
+                        title = if (canInteract) "还没有关注的人" else "云端账户才能关注别人",
+                        subtitle = if (canInteract) {
+                            "点别人名字右边的「关注」，他们的新动态就会出现在这里"
+                        } else {
+                            "本地账户只能浏览社区。注册或登录后，可以关注作者、点赞和评论"
+                        },
                         modifier = Modifier.padding(top = 24.dp),
-                        actionLabel = "去找找看",
-                        onAction = { onOpen(Routes.SEARCH) },
+                        actionLabel = if (canInteract) "去找找看" else "去注册或登录",
+                        onAction = { onOpen(if (canInteract) Routes.SEARCH else Routes.ACCOUNT) },
                     )
                 }
             }
@@ -223,12 +244,12 @@ fun CommunityScreen(onOpen: (String) -> Unit) {
                     timeLabel = Formats.relativeTime(post.createdAt, now),
                     commentCount = counts[post.id] ?: 0,
                     isFollowing = post.authorId in following,
-                    onLike = { vm.toggleLike(post.id) },
+                    onLike = { vm.toggleLike(post.id, signIn) },
                     onComment = { onOpen(Routes.post(post.id)) },
                     onOpen = { onOpen(Routes.post(post.id)) },
                     onOpenAuthor = { onOpen(Routes.user(post.authorId)) },
                     onTopic = { onOpen(Routes.topic(it)) },
-                    onFollow = { vm.toggleFollow(post.authorId) },
+                    onFollow = { vm.toggleFollow(post.authorId, signIn) },
                 )
             }
         }
